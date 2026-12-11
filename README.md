@@ -7,6 +7,7 @@
 ## 功能
 
 - 自动发现 Windows 与 WSL 发行版中的会话，按环境、Agent 和项目分组
+- 支持 Codex 的普通 `.jsonl` 与压缩 `.jsonl.zst` 历史会话
 - 搜索标题与正文，查看对话、思考过程和工具调用
 - 在 Windows Terminal 中继续会话，导出 Markdown
 - 删除会话到回收站，可恢复或彻底删除

@@ -2,6 +2,14 @@
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+## [0.1.3] - 2026-12-10
+
+### 修复
+
+- 识别并读取 Codex 的 `.jsonl.zst` 压缩历史会话，支持正文分页、搜索、导出和回收站恢复
+
 ## [0.1.2] - 2026-11-10
 
 ### 新增
@@ -54,7 +62,8 @@
 - 检查 GitHub Releases 新版本
 - 安装程序与便携版
 
-[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/jewel-robot/session-desk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jewel-robot/session-desk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/jewel-robot/session-desk/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jewel-robot/session-desk/releases/tag/v0.1.0

@@ -6,6 +6,7 @@
 |---|---|---|
 | [Magpie](https://github.com/yetone/magpie) | 会话管理参考，Agent 图标（`frontend/public/agents`） | MIT |
 | modernc.org/sqlite | SQLite | BSD 3-Clause |
+| github.com/klauspost/compress | Zstandard 会话解压 | BSD 3-Clause |
 | Wails | 窗口与 WebView | MIT |
 | Vue | 界面 | MIT |
 | Marked | Markdown 解析 | MIT |

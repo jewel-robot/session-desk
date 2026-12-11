@@ -286,7 +286,8 @@ func (s *Service) refresh(ctx context.Context, scope map[string]map[string]bool)
 						}
 						return nil
 					}
-					if entry.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(entry.Name(), ".jsonl") {
+					isSession := strings.HasSuffix(entry.Name(), ".jsonl") || provider == "codex" && strings.HasSuffix(entry.Name(), ".jsonl.zst")
+					if entry.Type()&os.ModeSymlink != 0 || !isSession {
 						return nil
 					}
 					stat, err := entry.Info()
@@ -297,7 +298,7 @@ func (s *Service) refresh(ctx context.Context, scope map[string]map[string]bool)
 					cacheKey := source.ID + "|" + provider + "|" + path
 					cached, ok := s.cache[cacheKey]
 					if !ok || cached.Session.Path != path || cached.Size != stat.Size() || cached.Mod != stat.ModTime().UnixNano() {
-						id := strings.TrimSuffix(entry.Name(), ".jsonl")
+						id := strings.TrimSuffix(strings.TrimSuffix(entry.Name(), ".zst"), ".jsonl")
 						session, err := readSummary(ctx, source, provider, path, id, stat)
 						if err != nil {
 							if scope != nil {

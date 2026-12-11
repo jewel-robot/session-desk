@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 type record struct {
@@ -81,41 +83,81 @@ type codexPayload struct {
 
 // readRecords retains an unfinished final line so a growing JSONL can be read again.
 func readRecords(ctx context.Context, path string, start int64, visit func(record, int64) bool) (int64, int, error) {
+	next, invalid, _, err := readRecordsPage(ctx, path, start, visit)
+	return next, invalid, err
+}
+
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+// Cursors always count decoded JSONL bytes, including for compressed rollouts.
+func readRecordsPage(ctx context.Context, path string, start int64, visit func(record, int64) bool) (int64, int, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return start, 0, false, err
+	}
+	if start < 0 {
+		return start, 0, false, errors.New("会话文件已变化，请重新打开")
+	}
 	f, err := os.Open(path)
 	if err != nil {
-		return start, 0, err
+		return start, 0, false, err
 	}
 	defer f.Close()
-	stat, err := f.Stat()
-	if err != nil {
-		return start, 0, err
+	var input io.Reader = f
+	if strings.HasSuffix(path, ".jsonl.zst") {
+		decoder, err := zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return start, 0, false, err
+		}
+		defer decoder.Close()
+		input = contextReader{ctx: ctx, r: decoder}
+		if _, err := io.CopyN(io.Discard, input, start); err != nil {
+			if errors.Is(err, io.EOF) {
+				err = errors.New("会话文件已变化，请重新打开")
+			}
+			return start, 0, false, err
+		}
+	} else {
+		stat, err := f.Stat()
+		if err != nil {
+			return start, 0, false, err
+		}
+		if start > stat.Size() {
+			return start, 0, false, errors.New("会话文件已变化，请重新打开")
+		}
+		if _, err := f.Seek(start, io.SeekStart); err != nil {
+			return start, 0, false, err
+		}
 	}
-	if start < 0 || start > stat.Size() {
-		return start, 0, errors.New("会话文件已变化，请重新打开")
-	}
-	if _, err = f.Seek(start, io.SeekStart); err != nil {
-		return start, 0, err
-	}
-	reader := bufio.NewReaderSize(f, 64*1024)
+	reader := bufio.NewReaderSize(input, 64*1024)
 	offset, invalid := start, 0
 	for {
 		if err := ctx.Err(); err != nil {
-			return offset, invalid, err
+			return offset, invalid, false, err
 		}
 		line, readErr := reader.ReadBytes('\n')
+		if readErr != nil && readErr != io.EOF {
+			return offset, invalid, false, readErr
+		}
 		if len(line) > 32*1024*1024 {
-			return offset, invalid, errors.New("单条会话记录超过 32 MiB")
+			return offset, invalid, false, errors.New("单条会话记录超过 32 MiB")
 		}
 		if len(line) == 0 {
-			if readErr == io.EOF {
-				return offset, invalid, nil
-			}
-			return offset, invalid, readErr
+			return offset, invalid, false, nil
 		}
 		var r record
 		if err := json.Unmarshal(line, &r); err != nil {
 			if readErr == io.EOF {
-				return offset, invalid, nil
+				return offset, invalid, offset > start, nil
 			}
 			invalid++
 			offset += int64(len(line))
@@ -124,13 +166,14 @@ func readRecords(ctx context.Context, path string, start int64, visit func(recor
 		offset += int64(len(line))
 		r.Raw = line
 		if !visit(r, offset) {
-			return offset, invalid, nil
+			_, err := reader.Peek(1)
+			if err != nil && err != io.EOF {
+				return offset, invalid, false, err
+			}
+			return offset, invalid, err == nil, nil
 		}
 		if readErr == io.EOF {
-			return offset, invalid, nil
-		}
-		if readErr != nil {
-			return offset, invalid, readErr
+			return offset, invalid, false, nil
 		}
 	}
 }
@@ -442,7 +485,7 @@ func prettyJSON(raw json.RawMessage) string {
 func readTranscript(ctx context.Context, s Session, cursor int64) (Transcript, error) {
 	out := Transcript{Parts: []Part{}}
 	var size int
-	next, _, err := readRecords(ctx, s.Path, cursor, func(r record, _ int64) bool {
+	next, _, hasMore, err := readRecordsPage(ctx, s.Path, cursor, func(r record, _ int64) bool {
 		for _, p := range recordParts(r, s) {
 			out.Parts = append(out.Parts, p)
 			size += len(p.Text)
@@ -452,10 +495,6 @@ func readTranscript(ctx context.Context, s Session, cursor int64) (Transcript, e
 	if err != nil {
 		return out, err
 	}
-	stat, err := os.Stat(s.Path)
-	if err != nil {
-		return out, err
-	}
-	out.NextCursor, out.HasMore = next, next > cursor && next < stat.Size()
+	out.NextCursor, out.HasMore = next, hasMore
 	return out, nil
 }
