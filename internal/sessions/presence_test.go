@@ -70,7 +70,7 @@ func TestAgyPresenceLockBlocksMutations(t *testing.T) {
 	if len(result.Done) != 0 || len(result.Failed) == 0 {
 		t.Fatalf("running Antigravity deleted: %+v", result)
 	}
-	entries, err := s.Trash(context.Background())
+	entries, _, err := s.Trash(context.Background())
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("mutation occurred: %+v %v", entries, err)
 	}

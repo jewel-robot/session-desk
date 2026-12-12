@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,22 +14,23 @@ import (
 
 var trashIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
-func (s *Service) Trash(ctx context.Context) ([]TrashEntry, error) {
+func (s *Service) Trash(ctx context.Context) ([]TrashEntry, []string, error) {
+	warnings := []string{}
 	view := s.View()
 	var previous []TrashEntry
 	cache := filepath.Join(filepath.Dir(s.options.ConfigPath), "trash-cache.json")
 	if data, err := os.ReadFile(cache); err == nil {
 		if err := json.Unmarshal(data, &previous); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else if !missingStore(err) {
-		return nil, err
+		return nil, nil, err
 	}
 	out := []TrashEntry{}
 	for _, source := range view.Sources {
 		up, err := s.sourceRunning(ctx, source)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !up {
 			for _, entry := range previous {
@@ -42,9 +44,10 @@ func (s *Service) Trash(ctx context.Context) ([]TrashEntry, error) {
 		if s.remoteSource(source) {
 			response, err := s.callWorker(ctx, WorkerRequest{Action: "trash", Source: source})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, response.Trash...)
+			warnings = append(warnings, response.Warnings...)
 			continue
 		}
 		for _, provider := range Providers {
@@ -56,7 +59,7 @@ func (s *Service) Trash(ctx context.Context) ([]TrashEntry, error) {
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			dir := filepath.Join(root, ".session-desk-trash")
 			entries, err := os.ReadDir(dir)
@@ -64,28 +67,17 @@ func (s *Service) Trash(ctx context.Context) ([]TrashEntry, error) {
 				continue
 			}
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			for _, folder := range entries {
 				if !folder.IsDir() || !trashIDPattern.MatchString(folder.Name()) {
 					continue
 				}
-				path, err := ownedPath(root, filepath.Join(".session-desk-trash", folder.Name(), "manifest.json"))
+				entry, err := loadTrashManifest(root, source.ID, provider, folder.Name())
 				if err != nil {
-					return nil, err
+					warnings = append(warnings, fmt.Sprintf("%s / %s / %s：%v", source.Name, provider, folder.Name(), err))
+					continue
 				}
-				data, err := os.ReadFile(path)
-				if err != nil {
-					return nil, err
-				}
-				var entry TrashEntry
-				if err := json.Unmarshal(data, &entry); err != nil {
-					return nil, err
-				}
-				if entry.ID != folder.Name() || entry.SourceID != source.ID || entry.Provider != provider || entry.Key != source.ID+"|"+provider+"|"+entry.ID {
-					return nil, errors.New("回收站条目与数据源不一致")
-				}
-				entry.Root = root
 				entry.Files = nil
 				entry.Databases = nil
 				entry.AgyCache = nil
@@ -98,9 +90,29 @@ func (s *Service) Trash(ctx context.Context) ([]TrashEntry, error) {
 	}
 	slices.SortFunc(out, func(a, b TrashEntry) int { return b.DeletedAt.Compare(a.DeletedAt) })
 	if err := writeJSON(cache, out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out, nil
+	return out, warnings, nil
+}
+
+func loadTrashManifest(root, sourceID, provider, id string) (TrashEntry, error) {
+	path, err := ownedPath(root, filepath.Join(".session-desk-trash", id, "manifest.json"))
+	if err != nil {
+		return TrashEntry{}, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return TrashEntry{}, err
+	}
+	var entry TrashEntry
+	if err := json.Unmarshal(data, &entry); err != nil {
+		return TrashEntry{}, err
+	}
+	if entry.ID != id || entry.SourceID != sourceID || entry.Provider != provider || entry.Key != sourceID+"|"+provider+"|"+id {
+		return TrashEntry{}, errors.New("回收站条目与数据源不一致")
+	}
+	entry.Root = root
+	return entry, nil
 }
 
 func (s *Service) findTrash(ctx context.Context, key string) (TrashEntry, Source, error) {
@@ -136,22 +148,13 @@ func readManifest(source Source, entry TrashEntry) (TrashEntry, string, error) {
 	if err != nil {
 		return entry, "", err
 	}
-	path, err := ownedPath(root, filepath.Join(".session-desk-trash", entry.ID, "manifest.json"))
+	manifest, err := loadTrashManifest(root, source.ID, entry.Provider, entry.ID)
 	if err != nil {
 		return entry, "", err
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return entry, "", err
-	}
-	var manifest TrashEntry
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return entry, "", err
-	}
-	if manifest.ID != entry.ID || manifest.Key != entry.Key || manifest.SourceID != source.ID || manifest.Provider != entry.Provider {
+	if manifest.Key != entry.Key {
 		return entry, "", errors.New("回收站条目无效")
 	}
-	manifest.Root = root
 	for _, session := range manifest.Sessions {
 		if session.SourceID != source.ID || session.Provider != manifest.Provider || !validSessionID(session.Provider, session.ID) || session.Key != source.ID+"|"+session.Provider+"|"+session.ID {
 			return entry, "", errors.New("回收站会话与数据源不一致")

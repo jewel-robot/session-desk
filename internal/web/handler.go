@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"mime"
@@ -104,12 +105,12 @@ func NewHandler(service *sessions.Service, assets fs.FS, options Options) http.H
 		respond(w, service.Settings())
 	})
 	mux.HandleFunc("GET /api/trash", func(w http.ResponseWriter, r *http.Request) {
-		entries, err := service.Trash(r.Context())
+		entries, warnings, err := service.Trash(r.Context())
 		if err != nil {
 			fail(w, err)
 			return
 		}
-		respond(w, map[string]any{"entries": entries})
+		respond(w, map[string]any{"entries": entries, "warnings": warnings})
 	})
 	mux.HandleFunc("POST /api/delete/preview", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -165,42 +166,20 @@ func NewHandler(service *sessions.Service, assets fs.FS, options Options) http.H
 		respond(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
-		key := r.URL.Query().Get("key")
-		session, _, err := service.Find(key)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		var out strings.Builder
-		fmt.Fprintf(&out, "# %s\n\n工具：%s\n\n工作目录：`%s`\n\n", session.Title, session.Provider, session.Cwd)
-		if session.Store == "agy-summary" {
-			out.WriteString("此记录保留会话摘要。可在 Antigravity CLI 中续接并查看完整对话。\n\n")
-		}
-		cursor := int64(0)
-		for {
-			transcript, err := service.Transcript(r.Context(), key, cursor)
-			if err != nil {
+		out := &markdownResponse{ResponseWriter: w}
+		if err := service.ExportMarkdown(r.Context(), r.URL.Query().Get("key"), out); err != nil {
+			if !out.started {
 				fail(w, err)
 				return
 			}
-			for _, part := range transcript.Parts {
-				fmt.Fprintf(&out, "## %s", part.Role)
-				if part.Kind != "text" {
-					fmt.Fprintf(&out, " · %s", part.Kind)
-				}
-				if part.Name != "" {
-					fmt.Fprintf(&out, " · %s", part.Name)
-				}
-				fmt.Fprintf(&out, "\n\n%s\n\n", part.Text)
+			// WebView2 buffers headers and body until the handler returns. HTTP
+			// already sent its headers, so abort the transfer on a late read error.
+			if options.Desktop {
+				w.Header().Set("X-Export-Incomplete", "1")
+				return
 			}
-			if !transcript.HasMore || transcript.NextCursor == cursor {
-				break
-			}
-			cursor = transcript.NextCursor
+			panic(http.ErrAbortHandler)
 		}
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="session-`+time.Now().Format("20060102-150405")+`.md"`)
-		fmt.Fprint(w, out.String())
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "未找到接口", http.StatusNotFound)
@@ -213,6 +192,20 @@ func NewHandler(service *sessions.Service, assets fs.FS, options Options) http.H
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+type markdownResponse struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *markdownResponse) Write(p []byte) (int, error) {
+	if !w.started {
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="session-`+time.Now().Format("20060102-150405")+`.md"`)
+		w.started = true
+	}
+	return w.ResponseWriter.Write(p)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -238,7 +231,15 @@ func respond(w http.ResponseWriter, value any) {
 }
 
 func fail(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	var pathError *fs.PathError
+	switch {
+	case errors.Is(err, sessions.ErrSessionNotFound):
+		status = http.StatusNotFound
+	case errors.As(err, &pathError):
+		status = http.StatusInternalServerError
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 }

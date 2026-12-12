@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,6 +178,32 @@ func TestSearchMatchesBodyAndMetadata(t *testing.T) {
 	result = service.Search(context.Background(), "personal-site", "", "windows:local")
 	if len(result.Hits) != 4 {
 		t.Fatalf("metadata search: %+v", result)
+	}
+}
+
+func TestParallelSearchOrderLimitAndCancellation(t *testing.T) {
+	source := Source{ID: "local", Running: true}
+	s := &Service{view: Snapshot{Sources: []Source{source}}}
+	file := filepath.Join(t.TempDir(), "messages.jsonl")
+	writeFixture(t, file, `{"type":"assistant","message":{"content":[{"type":"text","text":"Hello \u4e2d\u6587"},{"type":"image"}]}}`+"\n")
+	for i := range 220 {
+		s.view.Sessions = append(s.view.Sessions, Session{SourceID: source.ID, Key: fmt.Sprint(i), Provider: "claude", Path: file})
+	}
+	for _, query := range []string{"HELLO 中文", "图片"} {
+		result := s.Search(context.Background(), query, "", "")
+		if !result.Limited || len(result.Hits) != 200 || len(result.Errors) > 0 {
+			t.Fatalf("search %q: %d results, limited=%v, errors=%v", query, len(result.Hits), result.Limited, result.Errors)
+		}
+		for i, hit := range result.Hits {
+			if hit.Key != fmt.Sprint(i) || hit.Excerpt == "" {
+				t.Fatalf("hit %d: %+v", i, hit)
+			}
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if result := s.Search(ctx, "hello", "", ""); !result.Limited || len(result.Hits) != 0 || len(result.Errors) != 0 {
+		t.Fatalf("cancelled search: %+v", result)
 	}
 }
 

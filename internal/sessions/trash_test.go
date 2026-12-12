@@ -13,6 +13,34 @@ import (
 	"time"
 )
 
+func TestTrashSkipsBrokenManifests(t *testing.T) {
+	ctx := context.Background()
+	s := demoService(t)
+	source := s.fixed[0]
+	root := filepath.Join(source.ClaudeDir, ".session-desk-trash")
+	id := strings.Repeat("a", 32)
+	entry := TrashEntry{ID: id, Provider: "claude", SourceID: source.ID, Key: source.ID + "|claude|" + id, Status: "trashed"}
+	if err := writeJSON(filepath.Join(root, id, "manifest.json"), entry); err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.Repeat("b", 32)
+	writeFixture(t, filepath.Join(root, broken, "manifest.json"), "{broken")
+	writeFixture(t, filepath.Join(root, strings.Repeat("c", 32), "files", "backup"), "keep")
+	if err := writeJSON(filepath.Join(root, strings.Repeat("d", 32), "manifest.json"), entry); err != nil {
+		t.Fatal(err)
+	}
+	entries, warnings, err := s.Trash(ctx)
+	if err != nil || len(entries) != 1 || entries[0].ID != id || len(warnings) != 3 {
+		t.Fatalf("trash: %+v %v %v", entries, warnings, err)
+	}
+	if err := s.Purge(ctx, source.ID+"|claude|"+broken); err == nil {
+		t.Fatal("purged a damaged entry")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, broken, "manifest.json")); err != nil || string(data) != "{broken" {
+		t.Fatal("damaged entry changed")
+	}
+}
+
 func TestTrashRoundTripProviders(t *testing.T) {
 	for _, provider := range Providers {
 		t.Run(provider, func(t *testing.T) {
@@ -44,7 +72,7 @@ func TestTrashRoundTripProviders(t *testing.T) {
 			if err != nil || len(view.Sessions) != 16-len(plan.Keys) {
 				t.Fatalf("deleted list: %d %v", len(view.Sessions), err)
 			}
-			entries, err := s.Trash(ctx)
+			entries, _, err := s.Trash(ctx)
 			if err != nil || len(entries) != 1 || entries[0].Status != "trashed" {
 				t.Fatalf("trash: %+v %v", entries, err)
 			}
@@ -62,7 +90,7 @@ func TestTrashRoundTripProviders(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatalf("transcript changed: %+v %+v %v", before, after, err)
 			}
-			entries, err = s.Trash(ctx)
+			entries, _, err = s.Trash(ctx)
 			if err != nil || len(entries) != 0 {
 				t.Fatalf("restored entry retained: %+v %v", entries, err)
 			}
@@ -266,7 +294,7 @@ func TestFileRestoreConflictPurgeAndPending(t *testing.T) {
 	if len(result.Failed) > 0 {
 		t.Fatal(result)
 	}
-	entries, err := s.Trash(ctx)
+	entries, _, err := s.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}
@@ -437,7 +465,7 @@ func TestCodexArchivedRelatedSessions(t *testing.T) {
 	if len(result.Failed) > 0 {
 		t.Fatal(result)
 	}
-	entries, err := s.Trash(ctx)
+	entries, _, err := s.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}
@@ -489,7 +517,7 @@ func TestLegacyJSONDeleteRoundTrip(t *testing.T) {
 			t.Fatalf("live file remains: %s %v", file, err)
 		}
 	}
-	entries, err := s.Trash(ctx)
+	entries, _, err := s.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}

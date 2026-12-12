@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { RotateCcw, Trash2 } from '@lucide/vue'
 import ProviderIcon from './ProviderIcon.vue'
-import { confirmTrash, mutationBusy, pickSelected, query, selected, selecting, shownTrash, sourceMap, trashError } from '../store'
+import { confirmTrash, mutationBusy, pickSelected, query, selected, selecting, shownTrash, sourceMap, trashError, trashLoading, trashWarnings } from '../store'
 import { openContextMenu } from '../contextMenu'
 import type { TrashEntry } from '../types'
 
@@ -19,7 +19,13 @@ const order = () => shownTrash.value.map(item => item.key)
 </script>
 
 <template>
-  <div v-if="!shownTrash.length && !trashError" class="empty-state">
+  <div v-if="trashWarnings.length" class="notice warning-notice" role="alert">
+    <details><summary>已跳过 {{ trashWarnings.length }} 个无法读取的回收站条目</summary>
+      <p v-for="warning in trashWarnings" :key="warning">{{ warning }}</p>
+    </details>
+  </div>
+  <div v-if="!shownTrash.length && trashLoading" class="empty-state" aria-busy="true">正在读取回收站</div>
+  <div v-else-if="!shownTrash.length && !trashError && !trashWarnings.length" class="empty-state">
     <div class="empty-icon"><Trash2 :size="22" /></div>
     <h2>{{ query ? '没有找到匹配的记录' : '回收站为空' }}</h2>
   </div>

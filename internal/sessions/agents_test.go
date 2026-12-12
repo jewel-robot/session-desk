@@ -103,6 +103,19 @@ func TestOpenCodeFormatsAndMigration(t *testing.T) {
 	}
 }
 
+func TestOpenCodeV1PartsStayInMessageOrder(t *testing.T) {
+	db := fixtureDB(t, filepath.Join(t.TempDir(), "order.db"), `
+		CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
+		CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, data TEXT);
+		INSERT INTO message VALUES ('m1','first','{"role":"user"}'), ('m2','first','{"role":"assistant"}'), ('m3','other','{"role":"assistant"}');
+		INSERT INTO part VALUES ('p3','m1','{"type":"text","text":"second"}'), ('p2','m1','{"type":"text","text":"first"}'),
+			('p1','m2','{"type":"text","text":"last"}'), ('p4','m3','{"type":"text","text":"unrelated"}');`)
+	parts, count, _, _, _, err := openCodeConversation(context.Background(), db, Session{Store: "opencode-v1", ID: "first"})
+	if err != nil || count != 2 || len(parts) != 3 || parts[0].Text != "first" || parts[1].Text != "second" || parts[2].Text != "last" {
+		t.Fatalf("unexpected parts: %+v %v", parts, err)
+	}
+}
+
 func TestOpenCodeLegacyAndPathValidation(t *testing.T) {
 	root := t.TempDir()
 	storage := filepath.Join(root, "storage")

@@ -230,6 +230,28 @@ func openCodeConversation(ctx context.Context, db *sql.DB, s Session) ([]Part, i
 		return nil, 0, tokens, "", "", err
 	}
 	rows.Close()
+	var byMessage map[string][][]byte
+	if s.Store == "opencode-v1" && len(messages) > 0 {
+		// v1 stores parts separately. Keep the original message/part order for the revision hash.
+		rows, err := db.QueryContext(ctx, `SELECT p.message_id,p.data FROM part p
+			JOIN message m ON m.id=p.message_id WHERE m.session_id=? ORDER BY p.message_id,p.id`, s.ID)
+		if err != nil {
+			return nil, 0, tokens, "", "", err
+		}
+		defer rows.Close()
+		byMessage = make(map[string][][]byte, len(messages))
+		for rows.Next() {
+			var id string
+			var raw []byte
+			if err := rows.Scan(&id, &raw); err != nil {
+				return nil, 0, tokens, "", "", err
+			}
+			byMessage[id] = append(byMessage[id], raw)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, 0, tokens, "", "", err
+		}
+	}
 	for _, row := range messages {
 		hash.Write(row.Raw)
 		var m openCodeMessage
@@ -271,29 +293,14 @@ func openCodeConversation(ctx context.Context, db *sql.DB, s Session) ([]Part, i
 			}
 			continue
 		}
-		r, err := db.QueryContext(ctx, `SELECT data FROM part WHERE message_id=? ORDER BY id`, row.ID)
-		if err != nil {
-			return nil, 0, tokens, "", "", err
-		}
-		for r.Next() {
-			var raw []byte
-			if err := r.Scan(&raw); err != nil {
-				r.Close()
-				return nil, 0, tokens, "", "", err
-			}
+		for _, raw := range byMessage[row.ID] {
 			hash.Write(raw)
 			found, err := openCodeParts(m.Role, messageModel, raw)
 			if err != nil {
-				r.Close()
 				return nil, 0, tokens, "", "", err
 			}
 			parts = append(parts, found...)
 		}
-		if err := r.Err(); err != nil {
-			r.Close()
-			return nil, 0, tokens, "", "", err
-		}
-		r.Close()
 	}
 	return parts, count, tokens, model, hex.EncodeToString(hash.Sum(nil)), nil
 }

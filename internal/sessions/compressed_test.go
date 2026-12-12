@@ -111,7 +111,7 @@ func TestCodexCompressedSessionLifecycle(t *testing.T) {
 			t.Fatalf("rollout left behind: %s %v", p, err)
 		}
 	}
-	trash, err := s.Trash(ctx)
+	trash, _, err := s.Trash(ctx)
 	if err != nil || len(trash) != 1 {
 		t.Fatalf("compressed trash: %+v %v", trash, err)
 	}
@@ -174,6 +174,15 @@ func TestCompressedTranscriptPagination(t *testing.T) {
 			}
 			if count != 205 || pages < 3 {
 				t.Fatalf("lost compressed messages: count=%d pages=%d", count, pages)
+			}
+			session := Session{SourceID: "local", Key: "test", Provider: "codex", Path: compressed}
+			s := &Service{view: Snapshot{Sources: []Source{{ID: "local", Running: true}}}, byKey: map[string]Session{"test": session}}
+			var md strings.Builder
+			if err := s.ExportMarkdown(context.Background(), session.Key, &md); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(md.String(), "## user\n\n") != count || !strings.Contains(md.String(), "\n\n204 文") {
+				t.Fatal("incomplete compressed export")
 			}
 			for _, cursor := range []int64{-1, int64(data.Len() + 1)} {
 				if _, err := readTranscript(context.Background(), Session{Provider: "codex", Path: compressed}, cursor); err == nil {

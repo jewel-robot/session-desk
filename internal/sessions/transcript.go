@@ -1,6 +1,54 @@
 package sessions
 
-import "context"
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+)
+
+func (s *Service) ExportMarkdown(ctx context.Context, key string, dst io.Writer) error {
+	session, source, err := s.Find(key)
+	if err != nil {
+		return err
+	}
+	up, err := s.sourceRunning(ctx, source)
+	if err != nil {
+		return err
+	}
+	if !up {
+		return fmt.Errorf("请先启动对应的 WSL 发行版，再刷新会话")
+	}
+	if s.remoteSource(source) {
+		return s.runWorker(ctx, WorkerRequest{Action: "export", Source: source, Key: key}, dst)
+	}
+
+	out := bufio.NewWriterSize(dst, 64*1024)
+	fmt.Fprintf(out, "# %s\n\n工具：%s\n\n工作目录：`%s`\n\n", session.Title, session.Provider, session.Cwd)
+	if session.Store == "agy-summary" {
+		out.WriteString("此记录保留会话摘要。可在 Antigravity CLI 中续接并查看完整对话。\n\n")
+	}
+	_, err = scanParts(ctx, session, func(part Part) bool {
+		fmt.Fprintf(out, "## %s", part.Role)
+		if part.Kind != "text" {
+			fmt.Fprintf(out, " · %s", part.Kind)
+		}
+		if part.Name != "" {
+			fmt.Fprintf(out, " · %s", part.Name)
+		}
+		out.WriteString("\n\n")
+		out.WriteString(part.Text)
+		_, writeErr := out.WriteString("\n\n")
+		return writeErr == nil && ctx.Err() == nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return out.Flush()
+}
 
 func scanParts(ctx context.Context, s Session, visit func(Part) bool) (int64, error) {
 	if s.Provider == "claude" || s.Provider == "codex" {

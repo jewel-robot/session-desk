@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,23 +35,60 @@ type WorkerResponse struct {
 	Transcript *Transcript     `json:"transcript,omitempty"`
 	Search     *SearchResult   `json:"search,omitempty"`
 	Plan       *DeletePlan     `json:"plan,omitempty"`
+	Warnings   []string        `json:"warnings,omitempty"`
 	Trash      []TrashEntry    `json:"trash,omitempty"`
 	Result     *MutationResult `json:"result,omitempty"`
 	Error      string          `json:"error,omitempty"`
 }
 
-func HandleWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, error) {
+func workerService(ctx context.Context, request WorkerRequest) (*Service, error) {
 	if !filepath.IsAbs(request.Source.Home) {
-		return WorkerResponse{}, errors.New("WSL 用户目录无效")
+		return nil, errors.New("WSL 用户目录无效")
 	}
 	config := filepath.Join(request.Source.Home, ".local", "share", "session-desk", "worker", "settings.json")
 	service, err := New(Options{ConfigPath: config})
 	if err != nil {
-		return WorkerResponse{}, err
+		return nil, err
 	}
-	service.fixed = []Source{request.Source}
-	service.view.Sources = []Source{request.Source}
+	source := request.Source
+	service.fixed = []Source{source}
+	sameSource := slices.Equal(service.view.Sources, service.fixed)
+	service.view.Sources = service.fixed
+	switch request.Action {
+	case "transcript", "search", "export":
+		// One cache row per file: the plain and compressed rollouts can coexist.
+		if sameSource {
+			for _, cached := range service.cache {
+				session := cached.Session
+				if session.SourceID != source.ID {
+					continue
+				}
+				if old, ok := service.byKey[session.Key]; !ok || session.UpdatedAt.After(old.UpdatedAt) {
+					service.byKey[session.Key] = session
+				}
+			}
+		}
+		_, found := service.byKey[request.Key]
+		if len(service.byKey) == 0 || (request.Action != "search" && !found) {
+			if _, err := service.Refresh(ctx); err != nil {
+				return nil, err
+			}
+		} else if request.Action == "search" {
+			for _, session := range service.byKey {
+				service.view.Sessions = append(service.view.Sessions, session)
+			}
+			slices.SortFunc(service.view.Sessions, func(a, b Session) int { return b.UpdatedAt.Compare(a.UpdatedAt) })
+		}
+	}
+	return service, nil
+}
+
+func HandleWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, error) {
 	var out WorkerResponse
+	service, err := workerService(ctx, request)
+	if err != nil {
+		return out, err
+	}
 	switch request.Action {
 	case "list":
 		view, err := service.Refresh(ctx)
@@ -59,18 +97,12 @@ func HandleWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, e
 		}
 		out.Snapshot = &view
 	case "transcript":
-		if _, err := service.Refresh(ctx); err != nil {
-			return out, err
-		}
 		value, err := service.Transcript(ctx, request.Key, request.Cursor)
 		if err != nil {
 			return out, err
 		}
 		out.Transcript = &value
 	case "search":
-		if _, err := service.Refresh(ctx); err != nil {
-			return out, err
-		}
 		value := service.Search(ctx, request.Query, request.Provider, request.Source.ID)
 		out.Search = &value
 	case "preview":
@@ -83,11 +115,11 @@ func HandleWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, e
 		value := service.Delete(ctx, request.Keys, request.Revisions)
 		out.Result = &value
 	case "trash":
-		value, err := service.Trash(ctx)
+		value, warnings, err := service.Trash(ctx)
 		if err != nil {
 			return out, err
 		}
-		out.Trash = value
+		out.Trash, out.Warnings = value, warnings
 	case "restore":
 		if len(request.Keys) > 0 {
 			value := service.RestoreMany(ctx, request.Keys)
@@ -129,7 +161,9 @@ func workerExecutable() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	target := filepath.Join(cache, "SessionDesk", "workers", hex.EncodeToString(hash[:8]), "session-desk-worker")
+	root := filepath.Join(cache, "SessionDesk", "workers")
+	version := hex.EncodeToString(hash[:8])
+	target := filepath.Join(root, version, "session-desk-worker")
 	if stat, err := os.Stat(target); err == nil && stat.Size() == int64(len(data)) {
 		return target, nil
 	}
@@ -139,11 +173,35 @@ func workerExecutable() (string, error) {
 	if err := os.WriteFile(target, data, 0o755); err != nil {
 		return "", err
 	}
+	pruneWorkerCache(root, version)
 	return target, nil
 }
 
-func (s *Service) callWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, error) {
-	var out WorkerResponse
+func pruneWorkerCache(root, current string) {
+	entries, _ := os.ReadDir(root)
+	var older []os.FileInfo
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == current || len(entry.Name()) != 16 {
+			continue
+		}
+		if _, err := hex.DecodeString(entry.Name()); err != nil {
+			continue
+		}
+		if info, err := entry.Info(); err == nil {
+			older = append(older, info)
+		}
+	}
+	slices.SortFunc(older, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	// Keep one previous build. Remove only the worker and its now-empty directory.
+	for i := 1; i < len(older); i++ {
+		dir := filepath.Join(root, older[i].Name())
+		if os.Remove(filepath.Join(dir, "session-desk-worker")) == nil {
+			os.Remove(dir)
+		}
+	}
+}
+
+func (s *Service) runWorker(ctx context.Context, request WorkerRequest, output io.Writer) error {
 	s.mu.RLock()
 	linuxPath := s.workerPaths[request.Source.Distro]
 	executable := s.workerPath
@@ -153,16 +211,16 @@ func (s *Service) callWorker(ctx context.Context, request WorkerRequest) (Worker
 		if executable == "" {
 			executable, err = workerExecutable()
 			if err != nil {
-				return out, err
+				return err
 			}
 		}
 		path, err := runOutput(ctx, "wsl.exe", "--distribution", request.Source.Distro, "--exec", "wslpath", "-u", executable)
 		if err != nil {
-			return out, err
+			return err
 		}
 		linuxPath = strings.TrimSpace(string(path))
 		if !strings.HasPrefix(linuxPath, "/") || strings.ContainsAny(linuxPath, "\r\n\x00") {
-			return out, errors.New("WSL 读取程序路径无效")
+			return errors.New("WSL 读取程序路径无效")
 		}
 		s.mu.Lock()
 		s.workerPath = executable
@@ -171,7 +229,7 @@ func (s *Service) callWorker(ctx context.Context, request WorkerRequest) (Worker
 	}
 	input, err := json.Marshal(request)
 	if err != nil {
-		return out, err
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -180,11 +238,20 @@ func (s *Service) callWorker(ctx context.Context, request WorkerRequest) (Worker
 	cmd.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	output, err := cmd.Output()
-	if err != nil {
-		return out, fmt.Errorf("WSL 操作失败：%w %s", err, strings.TrimSpace(stderr.String()))
+	cmd.Stdout = output
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("WSL 操作失败：%w %s", err, strings.TrimSpace(stderr.String()))
 	}
-	if err := json.Unmarshal(output, &out); err != nil {
+	return nil
+}
+
+func (s *Service) callWorker(ctx context.Context, request WorkerRequest) (WorkerResponse, error) {
+	var out WorkerResponse
+	var output bytes.Buffer
+	if err := s.runWorker(ctx, request, &output); err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(output.Bytes(), &out); err != nil {
 		return out, fmt.Errorf("WSL 响应无效：%w", err)
 	}
 	if out.Error != "" {
@@ -199,6 +266,15 @@ func RunWorker(input io.Reader, output io.Writer) error {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil {
 		return err
+	}
+	// Exports write Markdown directly to stdout. Errors go to stderr and exit nonzero.
+	if request.Action == "export" {
+		ctx := context.Background()
+		service, err := workerService(ctx, request)
+		if err != nil {
+			return err
+		}
+		return service.ExportMarkdown(ctx, request.Key, output)
 	}
 	response, err := HandleWorker(context.Background(), request)
 	if err != nil {

@@ -62,7 +62,7 @@ watch(() => session.value?.key, () => { void nextTick(() => { if (scroller.value
         <p v-if="session.warning" class="detail-warning"><AlertCircle :size="14" />{{ session.warning }}</p>
         <div v-if="talk?.error" class="talk-error" role="alert"><AlertCircle :size="15" />{{ talk.error }}<button class="text-button" @click="readTalk(session.key)">重试</button></div>
         <template v-else>
-          <TranscriptView :parts="talk?.parts || []" :provider="session.provider" />
+          <TranscriptView :key="session.key" :parts="talk?.parts || []" :provider="session.provider" />
           <div v-if="talk?.busy" class="talk-loading"><LoaderCircle :size="16" class="spin" />正在读取对话</div>
           <button v-else-if="talk?.has_more" class="button secondary load-more" @click="readTalk(session.key, true)">继续加载对话<ChevronDown :size="13" /></button>
           <p v-else-if="!talk?.parts.length" class="talk-empty">{{ session.store === 'agy-summary' ? '仅保留会话摘要' : '暂无正文' }}</p>

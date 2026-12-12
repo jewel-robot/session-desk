@@ -78,7 +78,7 @@ func TestMutationPublishesStateAndOfflineCache(t *testing.T) {
 	if err != nil || len(view.Sessions) != 15 {
 		t.Fatalf("offline cache resurrected deletion: %d %v", len(view.Sessions), err)
 	}
-	entries, err := s.Trash(ctx)
+	entries, _, err := s.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}
@@ -179,7 +179,7 @@ func TestRestoreRejectsMetadataPathsOutsideStore(t *testing.T) {
 	if len(result.Failed) > 0 {
 		t.Fatal(result)
 	}
-	entries, err := s.Trash(ctx)
+	entries, _, err := s.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("%+v %v", entries, err)
 	}

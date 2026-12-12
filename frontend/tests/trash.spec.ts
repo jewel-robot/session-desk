@@ -27,6 +27,23 @@ test.afterEach(async () => {
   rmSync(directory, { recursive: true, force: true })
 })
 
+test('a broken manifest leaves the other entries usable', async ({ page }) => {
+  const broken = join(directory, 'demo', '0', '.claude', '.session-desk-trash', 'a'.repeat(32))
+  mkdirSync(broken, { recursive: true })
+  writeFileSync(join(broken, 'manifest.json'), '{broken')
+  await page.locator('.session-title-button').first().click()
+  await page.getByRole('button', { name: '删除此会话' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '移入回收站', exact: true }).click()
+  await expect(page.locator('.session-item')).toHaveCount(15)
+  await page.locator('.nav-item').filter({ hasText: '回收站' }).click()
+  await expect(page.getByRole('alert')).toContainText('已跳过 1 个无法读取')
+  await expect(page.locator('.trash-row')).toHaveCount(1)
+  await page.getByRole('button', { name: '恢复', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '恢复会话', exact: true }).click()
+  await expect(page.locator('.trash-row')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('已跳过 1 个无法读取')
+})
+
 test('single delete can be cancelled and restored from recycle bin', async ({ page }) => {
   const rescans: string[] = []
   page.on('request', request => { if (request.url().endsWith('/api/refresh')) rescans.push(request.url()) })

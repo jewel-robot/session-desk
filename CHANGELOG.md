@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-12
+
+### 修复
+
+- 切换会话时，思考过程和工具调用会保持默认收起状态
+- 回收站会跳过缺失或损坏的条目并显示提示，其他会话仍可恢复
+- 在对话框中按 Ctrl K 时保留当前焦点
+- 修正预发布版本的排序，例如 `beta.10` 高于 `beta.2`
+
+### 性能
+
+- 本机并行搜索正文，并同时搜索 WSL 会话。WSL 读取正文、搜索和导出复用上次刷新的会话列表
+- 导出 Markdown 时一次读取完整会话，避免重复解压压缩历史。每次 WSL 导出只启动一次读取程序
+- 展开折叠内容时复用已有的 Markdown 渲染结果，最多缓存最近打开的 10 个会话正文
+- 回收站在后台加载，旧版 OpenCode 按会话批量读取消息内容
+- 更新 WSL 读取程序缓存时保留当前版本和上一版
+
 ## [0.1.3] - 2026-12-10
 
 ### 修复
@@ -62,7 +79,8 @@
 - 检查 GitHub Releases 新版本
 - 安装程序与便携版
 
-[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/jewel-robot/session-desk/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jewel-robot/session-desk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jewel-robot/session-desk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/jewel-robot/session-desk/compare/v0.1.0...v0.1.1

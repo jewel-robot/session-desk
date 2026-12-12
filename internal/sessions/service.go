@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -373,12 +374,18 @@ func applyCodexTitles(ctx context.Context, path, sourceID string, sessions map[s
 	return nil
 }
 
+var ErrSessionNotFound = errors.New("未找到会话，请刷新列表")
+
 func (s *Service) Find(key string) (Session, Source, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	session, ok := s.byKey[key]
 	if !ok {
-		return Session{}, Source{}, errors.New("未找到会话，请刷新列表")
+		parts := strings.Split(key, "|")
+		if len(parts) != 3 || parts[0] == "" || !validSessionID(parts[1], parts[2]) {
+			return Session{}, Source{}, errors.New("会话 ID 无效")
+		}
+		return Session{}, Source{}, ErrSessionNotFound
 	}
 	for _, source := range s.view.Sources {
 		if source.ID == session.SourceID {
@@ -425,68 +432,109 @@ func (s *Service) Search(ctx context.Context, query, provider, sourceID string) 
 		return out
 	}
 	view := s.View()
-	running := map[string]bool{}
-	remote := map[string]bool{}
-	for _, source := range view.Sources {
+	// WSL startup and scanning share the deadline with local reads. Start both
+	// immediately so a slow distribution cannot consume the entire local budget.
+	var wg sync.WaitGroup
+	remote := make([]SearchResult, len(view.Sources))
+	local := map[string]bool{}
+	for i, source := range view.Sources {
 		if sourceID != "" && source.ID != sourceID {
 			continue
 		}
-		up, err := s.sourceRunning(ctx, source)
-		if err != nil {
-			out.Errors = append(out.Errors, source.Name+"："+err.Error())
-		}
-		running[source.ID] = up
-		if up && s.remoteSource(source) {
-			remote[source.ID] = true
-			response, err := s.callWorker(ctx, WorkerRequest{Action: "search", Source: source, Query: query, Provider: provider})
-			if err != nil {
-				out.Errors = append(out.Errors, err.Error())
-				continue
-			}
-			out.Hits = append(out.Hits, response.Search.Hits...)
-			out.Limited = out.Limited || response.Search.Limited
-			out.Errors = append(out.Errors, response.Search.Errors...)
-		}
-	}
-	for _, session := range view.Sessions {
-		if remote[session.SourceID] {
+		if !s.remoteSource(source) {
+			local[source.ID] = source.Running
 			continue
 		}
+		wg.Go(func() {
+			up, err := s.sourceRunning(ctx, source)
+			if err == nil && up {
+				var response WorkerResponse
+				response, err = s.callWorker(ctx, WorkerRequest{Action: "search", Source: source, Query: query, Provider: provider})
+				if err == nil {
+					remote[i] = *response.Search
+				}
+			}
+			if err != nil && ctx.Err() == nil {
+				remote[i].Errors = []string{source.Name + "：" + err.Error()}
+			}
+		})
+	}
+
+	const limit = 200
+	hits := map[string]SearchHit{}
+	var pending []Session
+	for _, session := range view.Sessions {
 		if provider != "" && provider != session.Provider || sourceID != "" && sourceID != session.SourceID {
 			continue
 		}
 		if strings.Contains(strings.ToLower(session.Title+" "+session.Cwd+" "+session.ID+" "+session.Model), query) {
-			out.Hits = append(out.Hits, SearchHit{Key: session.Key})
-			continue
+			hits[session.Key] = SearchHit{Key: session.Key}
+		} else if local[session.SourceID] {
+			pending = append(pending, session)
 		}
-		if !running[session.SourceID] {
-			continue
-		}
-		_, err := scanParts(ctx, session, func(part Part) bool {
-			lower := strings.ToLower(part.Text)
-			at := strings.Index(lower, query)
-			if at < 0 {
-				return true
+	}
+	// Workers own distinct slots. Collect in snapshot order, independent of file size.
+	excerpts := make([]string, len(pending))
+	errs := make([]error, len(pending))
+	var next, matched atomic.Int64
+	for range min(4, len(pending)) {
+		wg.Go(func() {
+			for ctx.Err() == nil && matched.Load() < limit {
+				i := int(next.Add(1)) - 1
+				if i >= len(pending) {
+					return
+				}
+				excerpts[i], errs[i] = searchBody(ctx, pending[i], query)
+				if excerpts[i] != "" {
+					matched.Add(1)
+				}
 			}
-			text := []rune(part.Text)
-			before := len([]rune(lower[:at]))
-			start, end := max(0, before-30), min(len(text), before+len([]rune(query))+70)
-			out.Hits = append(out.Hits, SearchHit{Key: session.Key, Excerpt: strings.Join(strings.Fields(string(text[start:end])), " ")})
-			return false
 		})
-		if ctx.Err() != nil {
-			out.Limited = true
-			break
+	}
+	wg.Wait()
+	for i, session := range pending {
+		if excerpts[i] != "" {
+			hits[session.Key] = SearchHit{Key: session.Key, Excerpt: excerpts[i]}
 		}
-		if err != nil {
+		if err := errs[i]; err != nil && !errors.Is(err, ctx.Err()) {
 			out.Errors = append(out.Errors, session.Title+"："+err.Error())
 		}
-		if len(out.Hits) >= 200 {
-			out.Limited = true
-			break
+	}
+	out.Limited = ctx.Err() != nil || matched.Load() >= limit
+	for _, result := range remote {
+		for _, hit := range result.Hits {
+			hits[hit.Key] = hit
+		}
+		out.Limited = out.Limited || result.Limited
+		out.Errors = append(out.Errors, result.Errors...)
+	}
+	for _, session := range view.Sessions {
+		if hit, ok := hits[session.Key]; ok {
+			if len(out.Hits) == limit {
+				out.Limited = true
+				break
+			}
+			out.Hits = append(out.Hits, hit)
 		}
 	}
 	return out
+}
+
+func searchBody(ctx context.Context, session Session, query string) (string, error) {
+	var excerpt string
+	_, err := scanParts(ctx, session, func(part Part) bool {
+		lower := strings.ToLower(part.Text)
+		at := strings.Index(lower, query)
+		if at < 0 {
+			return true
+		}
+		text := []rune(part.Text)
+		before := len([]rune(lower[:at]))
+		start, end := max(0, before-30), min(len(text), before+len([]rune(query))+70)
+		excerpt = strings.Join(strings.Fields(string(text[start:end])), " ")
+		return false
+	})
+	return excerpt, err
 }
 
 func writeJSON(path string, value any) error {
@@ -497,20 +545,7 @@ func writeJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".session-desk-*")
-	if err != nil {
-		return err
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
+	return writeBytes(path, data)
 }
 
 // The caller holds refreshMu while publishing a completed mutation or a remote preview.

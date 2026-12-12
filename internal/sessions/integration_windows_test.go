@@ -155,6 +155,7 @@ func TestWindowsWSLWorkerRoundTrip(t *testing.T) {
 	if source.ID == "" {
 		t.Skip("no running WSL distribution")
 	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	if _, err := workerExecutable(); err != nil {
 		t.Skipf("packaged worker required: %v", err)
 	}
@@ -206,6 +207,15 @@ db.close()`
 		t.Fatalf("worker transcript: %+v %v", page, err)
 	}
 	mark("transcript")
+	search := service.Search(ctx, "round trip", "", source.ID)
+	if search.Limited || len(search.Errors) != 0 || len(search.Hits) != 1 || search.Hits[0].Key != key {
+		t.Fatalf("worker search: %+v", search)
+	}
+	var md strings.Builder
+	if err := service.ExportMarkdown(ctx, key, &md); err != nil || !strings.Contains(md.String(), "## user\n\nworker round trip") {
+		t.Fatalf("worker export: %q %v", md.String(), err)
+	}
+	mark("search_and_export")
 	plan, err := service.PrepareDelete(ctx, []string{key})
 	if err != nil {
 		t.Fatal(err)
@@ -221,7 +231,7 @@ db.close()`
 		t.Fatalf("worker deleted list: %+v %v", view, err)
 	}
 	mark("state_after_delete")
-	entries, err := service.Trash(ctx)
+	entries, _, err := service.Trash(ctx)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("worker trash: %+v %v", entries, err)
 	}
@@ -261,7 +271,7 @@ os.utime(p,(time.time()-3600,time.time()-3600))`
 	if len(result.Done) != 3 || len(result.Failed) != 0 || len(service.View().Sessions) != 1 {
 		t.Fatalf("batch delete: %+v %+v", result, service.View())
 	}
-	entries, err = service.Trash(ctx)
+	entries, _, err = service.Trash(ctx)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("batch trash: %+v %v", entries, err)
 	}
@@ -278,7 +288,7 @@ os.utime(p,(time.time()-3600,time.time()-3600))`
 	if len(result.Failed) != 0 {
 		t.Fatal(result)
 	}
-	entries, err = service.Trash(ctx)
+	entries, _, err = service.Trash(ctx)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("batch trash: %+v %v", entries, err)
 	}
@@ -286,7 +296,7 @@ os.utime(p,(time.time()-3600,time.time()-3600))`
 	if len(result.Done) != 2 || len(result.Failed) != 0 {
 		t.Fatalf("batch purge: %+v", result)
 	}
-	entries, err = service.Trash(ctx)
+	entries, _, err = service.Trash(ctx)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("purged trash: %+v %v", entries, err)
 	}

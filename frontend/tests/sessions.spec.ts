@@ -37,6 +37,34 @@ test('reads transcript on demand and folds reasoning and tool results', async ({
   expect(requests).toHaveLength(1)
 })
 
+test('folds stay closed when switching between cached conversations', async ({ page }) => {
+  const a = page.getByRole('button', { name: '展开会话：为会话列表添加项目分组与环境筛选', exact: true })
+  const b = page.getByRole('button', { name: '展开会话：实现 Windows Terminal 会话续接', exact: true })
+  const fold = page.locator('details.thinking')
+  await b.click()
+  await expect(fold).toContainText('检查文件格式')
+  await a.click()
+  await expect(fold).toContainText('确认数据源')
+  await fold.locator('summary').click()
+  await expect(fold.locator('pre')).toBeVisible()
+  await b.click()
+  await expect(fold).toContainText('检查文件格式')
+  await expect(fold).not.toHaveAttribute('open')
+  await expect(fold.locator('pre')).toHaveCount(0)
+})
+
+test('keeps the ten most recently opened transcripts', async ({ page }) => {
+  let reads = 0
+  page.on('request', request => { if (request.url().includes('/api/transcript?')) reads++ })
+  const rows = page.locator('.session-title-button')
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 10, 0, 1]) {
+    await rows.nth(i).click()
+    await expect(page.locator('.detail-title h2')).toHaveText(await rows.nth(i).locator('.session-title').innerText())
+    await expect(page.locator('.talk-loading')).toHaveCount(0)
+  }
+  expect(reads).toBe(12)
+})
+
 test('searches conversation text that is absent from titles', async ({ page }) => {
   await page.getByLabel('搜索会话').fill('文件读取完成')
   await expect(page.locator('.session-item')).toHaveCount(5)
@@ -69,6 +97,8 @@ test('keyboard search, source dialog, refresh and theme remain usable', async ({
   await page.locator('.header-actions').getByRole('button', { name: '数据源' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: '数据源', exact: true })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await expect(dialog.getByRole('button', { name: '关闭数据源' })).toBeFocused()
   for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Antigravity CLI']) await expect(dialog.getByLabel(`Windows ${name} 数据目录`)).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()

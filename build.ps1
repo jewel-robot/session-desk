@@ -12,6 +12,8 @@ $ErrorActionPreference = 'Stop'
 
 $version = (Get-Content -Raw -LiteralPath "$PSScriptRoot/VERSION").Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "VERSION 文件格式无效：$version" }
+node "$PSScriptRoot/scripts/check-version.mjs"
+if ($LASTEXITCODE -ne 0) { throw '版本检查失败' }
 $numericVersion = ($version -split '-')[0] + '.0'
 $commit = (git -C "$PSScriptRoot" rev-parse --short HEAD 2>$null)
 if ($LASTEXITCODE -ne 0 -or -not $commit) { $commit = 'unknown' }
@@ -109,7 +111,7 @@ if (-not $Makensis) {
     $command = Get-Command makensis -ErrorAction SilentlyContinue
     if ($command) { $Makensis = $command.Source }
 }
-if (-not $Makensis) {
+if (-not $Makensis -and (Test-Path -LiteralPath "$env:LOCALAPPDATA/SessionDeskBuildTools")) {
     $portable = Get-ChildItem -Path "$env:LOCALAPPDATA/SessionDeskBuildTools" -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($portable) { $Makensis = $portable.FullName }
 }

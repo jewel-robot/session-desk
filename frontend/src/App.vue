@@ -34,7 +34,7 @@ function keyboard(event: KeyboardEvent) {
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    searchInput.value?.focus()
+    if (!dialogOpen()) searchInput.value?.focus()
     return
   }
   if (event.key === 'Escape') {

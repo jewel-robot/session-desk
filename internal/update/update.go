@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // Status values reported to the interface.
@@ -156,50 +157,7 @@ func failed(result Result, err error) Result {
 // Newer reports whether candidate is a higher semantic version than current.
 // A "dev" or unparsable current version never reports an update, so local builds stay quiet.
 func Newer(candidate, current string) bool {
-	a, okA := parse(candidate)
-	b, okB := parse(current)
-	if !okA || !okB {
-		return false
-	}
-	for i := 0; i < 3; i++ {
-		if a.parts[i] != b.parts[i] {
-			return a.parts[i] > b.parts[i]
-		}
-	}
-	// 1.0.0 is newer than 1.0.0-beta.1; compare prereleases lexically otherwise.
-	switch {
-	case a.pre == b.pre:
-		return false
-	case a.pre == "":
-		return true
-	case b.pre == "":
-		return false
-	default:
-		return a.pre > b.pre
-	}
-}
-
-type version struct {
-	parts [3]int
-	pre   string
-}
-
-func parse(text string) (version, bool) {
-	text = strings.TrimPrefix(strings.TrimSpace(text), "v")
-	text, _, _ = strings.Cut(text, "+")
-	core, pre, _ := strings.Cut(text, "-")
-	fields := strings.Split(core, ".")
-	if len(fields) == 0 || len(fields) > 3 {
-		return version{}, false
-	}
-	var result version
-	for i, field := range fields {
-		number, err := strconv.Atoi(field)
-		if err != nil || number < 0 {
-			return version{}, false
-		}
-		result.parts[i] = number
-	}
-	result.pre = pre
-	return result, true
+	candidate = "v" + strings.TrimPrefix(strings.TrimSpace(candidate), "v")
+	current = "v" + strings.TrimPrefix(strings.TrimSpace(current), "v")
+	return semver.IsValid(current) && semver.Compare(candidate, current) > 0
 }

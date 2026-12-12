@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +45,35 @@ func TestSessionAPIContracts(t *testing.T) {
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/export?key="+view.Sessions[0].Key, nil))
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "## assistant") || !strings.Contains(response.Body.String(), "工作目录") {
 		t.Fatalf("export: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestExportErrorsBeforeFirstWrite(t *testing.T) {
+	service, err := sessions.New(sessions.Options{ConfigPath: filepath.Join(t.TempDir(), "settings.json"), Demo: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := Handler(service, fstest.MapFS{})
+	var key string
+	for _, session := range view.Sessions {
+		if session.Provider == "claude" {
+			key = session.Key
+			if err := os.Remove(session.Path); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	for target, want := range map[string]int{"invalid": 400, "local|codex|11111111-2222-4333-8444-555555555555": 404, key: 500} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/export?key="+target, nil))
+		if response.Code != want || !json.Valid(response.Body.Bytes()) || response.Header().Get("Content-Disposition") != "" {
+			t.Fatalf("export %s: %d %s", target, response.Code, response.Body.String())
+		}
 	}
 }
 

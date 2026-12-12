@@ -1,22 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Brain, ChevronRight, Code2, Terminal, UserRound, SlidersHorizontal } from '@lucide/vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
+import MarkdownBlock from './MarkdownBlock.vue'
 import type { Part } from '../types'
 import { agents } from '../agents'
 import ProviderIcon from './ProviderIcon.vue'
 
 defineProps<{ parts: Part[]; provider: string }>()
 const opened = ref(new Set<number>())
-
-function markdown(text: string): string {
-  return DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true }), {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ['style', 'form', 'input', 'button', 'img'],
-    FORBID_ATTR: ['style'],
-  })
-}
 
 function linkClick(event: MouseEvent) {
   const anchor = (event.target as HTMLElement).closest('a')
@@ -51,7 +42,7 @@ function linkClick(event: MouseEvent) {
           <span v-if="part.model" class="message-model">{{ part.model }}</span>
         </div>
         <div v-if="part.role === 'user'" class="user-text">{{ part.text }}</div>
-        <div v-else class="markdown" v-html="markdown(part.text)"></div>
+        <MarkdownBlock v-else :text="part.text" />
       </article>
     </template>
   </div>

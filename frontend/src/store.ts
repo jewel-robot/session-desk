@@ -11,6 +11,8 @@ export const loading = ref(true)
 export const view = ref<'sessions' | 'trash'>('sessions')
 export const trash = shallowRef<TrashEntry[]>([])
 export const trashError = ref('')
+export const trashWarnings = shallowRef<string[]>([])
+export const trashLoading = ref(false)
 export const selecting = ref(false)
 export const selected = ref(new Set<string>())
 export const mutation = ref<'delete' | 'restore' | 'purge'>('delete')
@@ -45,6 +47,7 @@ export const dialogs = reactive({ sources: false, command: false, mutation: fals
 let searchTimer: ReturnType<typeof setTimeout>
 let toastTimer: ReturnType<typeof setTimeout>
 let searchController: AbortController | undefined
+let trashController: AbortController | undefined
 
 export const sourceMap = computed(() => new Map(snapshot.value.sources.map(source => [source.id, source])))
 export const sourceSessions = computed(() => snapshot.value.sessions.filter(s => !sourceID.value || s.source_id === sourceID.value))
@@ -148,6 +151,7 @@ export function disposeStore() {
   clearTimeout(searchTimer)
   clearTimeout(toastTimer)
   searchController?.abort()
+  trashController?.abort()
 }
 
 export function toggleSelected(keys: string[]) {
@@ -202,15 +206,24 @@ export function goTrash() {
   view.value = 'trash'
   query.value = ''
   sidebarOpen.value = false
-  void loadTrash()
+  if (!trashLoading.value) void loadTrash()
 }
 
 export async function loadTrash() {
+  trashController?.abort()
+  const controller = new AbortController()
+  trashController = controller
+  trashLoading.value = true
   try {
-    trash.value = (await api<{ entries: TrashEntry[] }>('trash')).entries
+    const result = await api<{ entries: TrashEntry[]; warnings: string[] }>('trash', undefined, controller.signal)
+    if (controller.signal.aborted) return
+    trash.value = result.entries
+    trashWarnings.value = result.warnings || []
     trashError.value = ''
   } catch (cause) {
-    trashError.value = cause instanceof Error ? cause.message : '读取回收站失败'
+    if (!controller.signal.aborted) trashError.value = cause instanceof Error ? cause.message : '读取回收站失败'
+  } finally {
+    if (!controller.signal.aborted) trashLoading.value = false
   }
 }
 
@@ -274,15 +287,16 @@ export async function load(refresh = false, announce = true) {
   error.value = ''
   try {
     const next = await api<Snapshot>(refresh ? 'refresh' : 'state', refresh ? {} : undefined)
-    const previous = new Map(snapshot.value.sessions.map(s => [s.key, s.revision]))
-    snapshot.value = next
-    for (const session of next.sessions) {
-      if (previous.get(session.key) !== session.revision) talks.delete(session.key)
+    const revisions = new Map(next.sessions.map(s => [s.key, s.revision]))
+    for (const session of snapshot.value.sessions) {
+      if (revisions.get(session.key) !== session.revision) talks.delete(session.key)
     }
-    if (activeKey.value && !next.sessions.some(item => item.key === activeKey.value)) activeKey.value = ''
+    snapshot.value = next
+    if (activeKey.value && !revisions.has(activeKey.value)) activeKey.value = ''
     if (activeKey.value && !talks.has(activeKey.value)) void readTalk(activeKey.value)
-    await loadTrash()
-    const existing = new Set([...next.sessions.map(item => item.key), ...trash.value.map(item => item.key)])
+    if (view.value === 'trash') await loadTrash()
+    else void loadTrash()
+    const existing = view.value === 'trash' ? new Set(trash.value.map(item => item.key)) : revisions
     for (const key of selected.value) if (!existing.has(key)) selected.value.delete(key)
     if (refresh && announce) notify(view.value === 'trash' ? '回收站已刷新' : '会话已刷新')
   } catch (cause) {
@@ -308,7 +322,14 @@ export async function toggleSession(session: Session) {
 
 export async function openSession(session: Session) {
   activeKey.value = session.key
-  if (!talks.has(session.key)) await readTalk(session.key)
+  const cached = talks.get(session.key)
+  if (cached) {
+    // Reinserting moves the session to the most recently opened end of the Map.
+    talks.delete(session.key)
+    talks.set(session.key, cached)
+  } else {
+    await readTalk(session.key)
+  }
 }
 
 export function closeSession() {
@@ -320,6 +341,7 @@ export async function readTalk(key: string, more = false) {
   if (old?.busy) return
   const talk: Talk = { parts: more ? old?.parts || [] : [], next_cursor: more ? old?.next_cursor || 0 : 0, has_more: false, busy: true, error: '' }
   talks.set(key, talk)
+  if (talks.size > 10) talks.delete(talks.keys().next().value!)
   const pending = talks.get(key)
   try {
     const page = await api<Transcript>(`transcript?${params({ key, cursor: talk.next_cursor })}`)
@@ -370,6 +392,7 @@ export async function exportSession(session: Session) {
   try {
     const response = await fetch(`/api/export?${params({ key: session.key })}`)
     if (!response.ok) throw new Error((await response.json()).error)
+    if (response.headers.has('X-Export-Incomplete')) throw new Error('导出中断，请刷新会话后重试')
     const url = URL.createObjectURL(await response.blob())
     const anchor = document.createElement('a')
     anchor.href = url
