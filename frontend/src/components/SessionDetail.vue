@@ -28,7 +28,7 @@ watch(() => session.value?.key, () => { void nextTick(() => { if (scroller.value
           <button class="icon-button detail-back" aria-label="返回列表" @click="closeSession"><ArrowLeft :size="16" /></button>
           <ProviderIcon :provider="session.provider" />
           <div class="detail-title">
-            <h2 :title="session.title">{{ session.title }}</h2>
+            <h2 v-tooltip="session.title">{{ session.title }}</h2>
             <div class="detail-subtitle">
               <span>{{ agentName }}</span>
               <span v-if="session.model" class="detail-model">{{ session.model }}</span>
@@ -38,20 +38,20 @@ watch(() => session.value?.key, () => { void nextTick(() => { if (scroller.value
               <span v-if="session.store === 'agy-summary'" class="badge">摘要记录</span>
             </div>
           </div>
-          <button class="icon-button" aria-label="收起详情" title="收起" @click="closeSession"><X :size="16" /></button>
+          <button class="icon-button" aria-label="收起详情" v-tooltip="'收起'" @click="closeSession"><X :size="16" /></button>
         </div>
         <div class="detail-actions">
           <button class="button primary small" :disabled="launching === session.key" @click="continueSession(session)"><LoaderCircle v-if="launching === session.key" :size="13" class="spin" /><Play v-else :size="13" />{{ snapshot.can_resume ? '继续会话' : '复制命令' }}</button>
           <button v-if="snapshot.can_resume" class="button small secondary" @click="copyCommand(session)"><Copy :size="13" />复制命令</button>
           <button class="button small secondary" @click="exportSession(session)"><Download :size="13" />导出</button>
           <span class="filter-spacer"></span>
-          <button class="icon-button small" aria-label="查看命令" title="查看续接命令" @click="showCommand(session)"><Terminal :size="14" /></button>
-          <button class="icon-button small danger-text" aria-label="删除此会话" title="移入回收站" :disabled="previewing || mutationBusy" @click="prepareDelete([session.key])"><Trash2 :size="14" /></button>
+          <button class="icon-button small" aria-label="查看命令" v-tooltip="'查看续接命令'" @click="showCommand(session)"><Terminal :size="14" /></button>
+          <button class="icon-button small danger-text" aria-label="删除此会话" v-tooltip="'移入回收站'" :disabled="previewing || mutationBusy" @click="prepareDelete([session.key])"><Trash2 :size="14" /></button>
         </div>
       </header>
       <div ref="scroller" class="talk-scroll">
         <dl class="detail-facts">
-          <div><dt><FolderOpen :size="12" />目录</dt><dd class="mono" :title="session.cwd">{{ session.cwd || '未记录工作目录' }}</dd></div>
+          <div><dt><FolderOpen :size="12" />目录</dt><dd class="mono" v-tooltip="session.cwd">{{ session.cwd || '未记录工作目录' }}</dd></div>
           <div v-if="session.branch"><dt><GitBranch :size="12" />分支</dt><dd class="mono">{{ session.branch }}</dd></div>
           <div><dt><Clock3 :size="12" />开始</dt><dd>{{ new Date(session.started_at).toLocaleString('zh-CN') }}</dd></div>
           <div><dt><Clock3 :size="12" />更新</dt><dd>{{ formatDate(session.updated_at) }}</dd></div>

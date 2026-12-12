@@ -92,6 +92,7 @@ func main() {
 		log.Fatal(server.ListenAndServe())
 	}
 	options.OpenURL = openURL
+	options.OpenDirectory = openDirectory
 	if options.Updates != nil {
 		options.Installer = update.NewInstaller(buildinfo.Repository)
 		// The installer closes and restarts the app; quit right away so it can replace the files.

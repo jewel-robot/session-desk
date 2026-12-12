@@ -19,7 +19,7 @@ import { shortDate } from '../format'
     <section v-for="group in groups" :key="group.key" class="project-group">
       <div class="project-heading-row">
         <input v-if="selecting" type="checkbox" :aria-label="`选择项目：${group.project}`" :checked="group.sessions.every(session => selected.has(session.key))" :indeterminate="group.sessions.some(session => selected.has(session.key)) && !group.sessions.every(session => selected.has(session.key))" @change="toggleSelected(group.sessions.map(session => session.key))" />
-        <button class="project-heading" :aria-expanded="groupOpen(group.key)" :title="group.cwd" @click="toggleGroup(group.key)">
+        <button class="project-heading" :aria-expanded="groupOpen(group.key)" v-tooltip="group.cwd" @click="toggleGroup(group.key)">
           <ChevronRight :size="13" class="project-chevron" :class="{ rotated: groupOpen(group.key) }" />
           <span class="project-name">{{ group.project }}</span>
           <span class="environment-badge" :class="group.source?.kind"><Monitor v-if="group.source?.kind === 'windows'" :size="10" /><Terminal v-else :size="10" />{{ sourceLabel(group.source) }}</span>

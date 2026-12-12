@@ -18,8 +18,8 @@ import {
         <button class="icon-button menu-button" aria-label="打开侧边栏" @click.stop="sidebarOpen = true"><Menu :size="18" /></button>
         <h1>{{ view === 'trash' ? '回收站' : '会话' }}<span v-if="snapshot.demo" class="demo-badge">演示</span></h1>
         <div class="header-actions">
-          <button class="icon-button" aria-label="数据源" title="数据源" @click="openSources"><Settings2 :size="16" /></button>
-          <button class="icon-button" :aria-label="loading ? '正在扫描' : view === 'trash' ? '刷新回收站' : '刷新会话'" :title="view === 'trash' ? '刷新回收站' : '刷新会话'" :disabled="loading" @click="load(true)"><RefreshCw :size="15" :class="{ spin: loading }" /></button>
+          <button class="icon-button" aria-label="数据源" v-tooltip="'数据源'" @click="openSources"><Settings2 :size="16" /></button>
+          <button class="icon-button" :aria-label="loading ? '正在扫描' : view === 'trash' ? '刷新回收站' : '刷新会话'" v-tooltip="view === 'trash' ? '刷新回收站' : '刷新会话'" :disabled="loading" @click="load(true)"><RefreshCw :size="15" :class="{ spin: loading }" /></button>
         </div>
       </div>
       <label class="search-field"><Search :size="15" /><input ref="searchInput" v-model="query" type="search" maxlength="300" :placeholder="view === 'trash' ? '搜索已删除的会话…' : '搜索标题或对话内容…'" aria-label="搜索会话" @keydown.esc="query = ''" /><LoaderCircle v-if="searching" :size="14" class="spin" /><kbd v-else>Ctrl K</kbd></label>

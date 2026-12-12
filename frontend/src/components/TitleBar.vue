@@ -17,7 +17,7 @@ function toggleMaximise(event: MouseEvent, desktop: boolean) {
       <img src="/icon-small.svg" alt="" width="18" height="18" draggable="false" />
       <span>Session Desk</span>
     </div>
-    <span class="connection" :title="`${activeSources}/${snapshot.sources.length} 个环境已连接`" :aria-label="`${activeSources}/${snapshot.sources.length} 个环境已连接`"><span class="status-dot" :class="{ offline: !activeSources }"></span>{{ activeSources }}/{{ snapshot.sources.length }}</span>
+    <span class="connection" v-tooltip="`${activeSources}/${snapshot.sources.length} 个环境已连接`" :aria-label="`${activeSources}/${snapshot.sources.length} 个环境已连接`"><span class="status-dot" :class="{ offline: !activeSources }"></span>{{ activeSources }}/{{ snapshot.sources.length }}</span>
     <WindowControls v-if="desktop" ref="windowControls" />
   </header>
 </template>

@@ -1,48 +1,76 @@
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Info, Layers3, Monitor, Moon, Sparkles, Sun, Terminal, Trash2, Plus } from '@lucide/vue'
 import ProviderIcon from './ProviderIcon.vue'
 import { agents } from '../agents'
-import { counts, dialogs, goSessions, goTrash, openSources, provider, snapshot, sourceCounts, sourceID, sourceLabel, theme, trash, view } from '../store'
+import { counts, dialogs, goSessions, goTrash, openSources, provider, sidebarOpen, snapshot, sourceCounts, sourceID, sourceLabel, theme, trash, view } from '../store'
 import { update, updateAvailable, versionLabel } from '../app'
+
+// Follow the responsive default until the user explicitly chooses a layout.
+const width = ref(window.innerWidth)
+const layoutKey = 'session-desk-sidebar-collapsed'
+const savedLayout = localStorage.getItem(layoutKey)
+const collapsed = ref(savedLayout === 'true' ? true : savedLayout === 'false' ? false : undefined)
+const iconRail = computed(() => width.value >= 768 && (collapsed.value ?? width.value < 1280))
+
+function onResize() {
+  width.value = window.innerWidth
+  if (width.value >= 768) sidebarOpen.value = false
+}
+onMounted(() => window.addEventListener('resize', onResize))
+onUnmounted(() => window.removeEventListener('resize', onResize))
+
+function navigate(target: typeof view.value) {
+  if (target === view.value) {
+    if (width.value < 768) sidebarOpen.value = false
+    else {
+      collapsed.value = !iconRail.value
+      localStorage.setItem(layoutKey, String(collapsed.value))
+    }
+    return
+  }
+  if (target === 'sessions') goSessions()
+  else goTrash()
+}
 
 function pickProvider(id: string) { provider.value = id }
 function pickSource(id: string) { sourceID.value = id }
 </script>
 
 <template>
-  <aside class="sidebar" aria-label="导航">
+  <aside class="sidebar" :class="{ 'icon-rail': iconRail }" aria-label="导航">
     <nav class="sidebar-group">
-      <button class="nav-item" :class="{ active: view === 'sessions' }" title="所有会话" @click="goSessions"><Layers3 :size="16" /><span>所有会话</span><em>{{ snapshot.sessions.length }}</em></button>
-      <button class="nav-item" :class="{ active: view === 'trash' }" title="回收站" @click="goTrash"><Trash2 :size="16" /><span>回收站</span><em v-if="trash.length">{{ trash.length }}</em></button>
+      <button class="nav-item" :class="{ active: view === 'sessions' }" :aria-expanded="view === 'sessions' ? !iconRail : undefined" aria-label="所有会话" v-tooltip="'所有会话'" @click="navigate('sessions')"><Layers3 :size="16" /><span>所有会话</span><em>{{ snapshot.sessions.length }}</em></button>
+      <button class="nav-item" :class="{ active: view === 'trash' }" :aria-expanded="view === 'trash' ? !iconRail : undefined" aria-label="回收站" v-tooltip="'回收站'" @click="navigate('trash')"><Trash2 :size="16" /><span>回收站</span><em v-if="trash.length">{{ trash.length }}</em></button>
     </nav>
 
     <div class="sidebar-heading"><span>Agent</span></div>
     <div class="provider-tabs sidebar-group" role="group" aria-label="按工具筛选">
-      <button class="filter-item" :class="{ active: provider === '' }" :aria-pressed="provider === ''" :title="`全部 · ${counts.all}`" @click="pickProvider('')"><span class="filter-icon"><Layers3 :size="14" /></span><span class="filter-label">全部</span><em>{{ counts.all }}</em></button>
-      <button v-for="agent in agents" :key="agent.id" class="filter-item" :class="{ active: provider === agent.id }" :aria-pressed="provider === agent.id" :title="`${agent.name} · ${counts[agent.id]}`" @click="pickProvider(agent.id)"><ProviderIcon :provider="agent.id" /><span class="filter-label">{{ agent.name }}</span><em>{{ counts[agent.id] }}</em></button>
+      <button class="filter-item" :class="{ active: provider === '' }" :aria-pressed="provider === ''" aria-label="全部 Agent" v-tooltip="`全部 · ${counts.all}`" @click="pickProvider('')"><span class="filter-icon"><Layers3 :size="14" /></span><span class="filter-label">全部</span><em>{{ counts.all }}</em></button>
+      <button v-for="agent in agents" :key="agent.id" class="filter-item" :class="{ active: provider === agent.id }" :aria-pressed="provider === agent.id" :aria-label="agent.name" v-tooltip="`${agent.name} · ${counts[agent.id]}`" @click="pickProvider(agent.id)"><ProviderIcon :provider="agent.id" /><span class="filter-label">{{ agent.name }}</span><em>{{ counts[agent.id] }}</em></button>
     </div>
 
-    <div class="sidebar-heading sidebar-environments"><span>环境</span><button class="icon-button small" title="配置数据源" aria-label="配置数据源" @click="openSources"><Plus :size="14" /></button></div>
+    <div class="sidebar-heading sidebar-environments"><span>环境</span><button class="icon-button small" v-tooltip="'配置数据源'" aria-label="配置数据源" @click="openSources"><Plus :size="14" /></button></div>
     <div class="sidebar-group sidebar-environments">
       <button class="source-item" :class="{ selected: !sourceID }" @click="pickSource('')"><span class="filter-icon"><Layers3 :size="14" /></span><span class="filter-label">全部环境</span><small>{{ snapshot.sessions.length }}</small></button>
       <button v-for="source in snapshot.sources" :key="source.id" class="source-item" :class="{ selected: sourceID === source.id }" @click="pickSource(source.id)">
         <span class="filter-icon" :class="source.kind"><Monitor v-if="source.kind === 'windows'" :size="14" /><Terminal v-else :size="14" /></span>
         <span class="filter-label">{{ sourceLabel(source) }}</span>
-        <span class="status-dot" :class="{ offline: !source.running }" :title="source.running ? '运行中' : '已停止'"></span>
+        <span class="status-dot" :class="{ offline: !source.running }" v-tooltip="source.running ? '运行中' : '已停止'"></span>
         <small>{{ sourceCounts.get(source.id) || 0 }}</small>
       </button>
     </div>
 
     <div class="sidebar-bottom">
-      <button v-if="updateAvailable" class="update-pill" :title="`新版本 v${update?.latest} 可用`" @click="dialogs.about = true"><Sparkles :size="14" /><span>新版本 v{{ update?.latest }}</span></button>
-      <div class="sidebar-footer"><button class="version-button" :title="`关于 Session Desk${versionLabel ? ' ' + versionLabel : ''}（F1）`" aria-label="关于 Session Desk" @click="dialogs.about = true"><Info :size="14" /><code>{{ versionLabel || '关于' }}</code><span v-if="updateAvailable" class="update-dot" aria-label="有可用更新"></span></button><button class="icon-button small" :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" :title="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" @click="theme = theme === 'dark' ? 'light' : 'dark'"><Moon v-if="theme === 'dark'" :size="15" /><Sun v-else :size="15" /></button></div>
+      <button v-if="updateAvailable" class="update-pill" v-tooltip="`新版本 v${update?.latest} 可用`" @click="dialogs.about = true"><Sparkles :size="14" /><span>新版本 v{{ update?.latest }}</span></button>
+      <div class="sidebar-footer"><button class="version-button" v-tooltip="`关于 Session Desk${versionLabel ? ' ' + versionLabel : ''}（F1）`" aria-label="关于 Session Desk" @click="dialogs.about = true"><Info :size="14" /><code>{{ versionLabel || '关于' }}</code><span v-if="updateAvailable" class="update-dot" aria-label="有可用更新"></span></button><button class="icon-button small" :aria-label="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" v-tooltip="theme === 'dark' ? '切换浅色主题' : '切换深色主题'" @click="theme = theme === 'dark' ? 'light' : 'dark'"><Moon v-if="theme === 'dark'" :size="15" /><Sun v-else :size="15" /></button></div>
     </div>
   </aside>
 </template>
 
 <style>
 .sidebar {
-  grid-area: sidebar; display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+  grid-area: sidebar; display: flex; flex-direction: column; width: var(--sidebar-w); min-height: 0; overflow-y: auto;
   padding: var(--space-2) var(--space-2) var(--space-3); background: var(--color-canvas);
 }
 .sidebar-group { display: flex; flex-direction: column; gap: 1px; }
@@ -77,15 +105,12 @@ function pickSource(id: string) { sourceID.value = id }
 .update-pill:hover { box-shadow: inset 0 0 0 1px var(--color-accent); }
 .update-pill span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Icon rail between tablet and small desktop widths */
-@media (min-width: 768px) and (max-width: 1279px) {
-  .sidebar { padding: var(--space-2) var(--space-2) var(--space-3); align-items: stretch; }
-  .sidebar .nav-item, .sidebar .filter-item { justify-content: center; padding: 0; height: 36px; }
-  .sidebar .nav-item > span, .sidebar .nav-item em, .sidebar .filter-label, .sidebar .filter-item em, .sidebar .sidebar-environments, .sidebar .local-note, .version-button code, .update-pill span { display: none; }
-  .sidebar .sidebar-heading { justify-content: center; padding: 0; height: 1px; margin: var(--space-3) var(--space-2); background: var(--color-border); font-size: 0; }
-  .sidebar-footer { flex-direction: column; gap: var(--space-1); justify-content: center; padding: var(--space-2) 0 0; }
-  .version-button { margin-left: 0; justify-content: center; width: 32px; padding: 0; }
-  .update-dot { position: absolute; top: 4px; right: 5px; }
-  .update-pill { justify-content: center; padding: 0; }
-}
+.sidebar.icon-rail { width: var(--rail-w); }
+.icon-rail .nav-item, .icon-rail .filter-item { justify-content: center; padding: 0; height: 36px; }
+.icon-rail :is(.nav-item > span, .nav-item em, .filter-label, .filter-item em, .sidebar-environments, .local-note, .version-button code, .update-pill span) { display: none; }
+.icon-rail .sidebar-heading { justify-content: center; padding: 0; height: 1px; margin: var(--space-3) var(--space-2); background: var(--color-border); font-size: 0; }
+.icon-rail .sidebar-footer { flex-direction: column; gap: var(--space-1); justify-content: center; padding: var(--space-2) 0 0; }
+.icon-rail .version-button { margin-left: 0; justify-content: center; width: 32px; padding: 0; }
+.icon-rail .update-dot { position: absolute; top: 4px; right: 5px; }
+.icon-rail .update-pill { justify-content: center; padding: 0; }
 </style>

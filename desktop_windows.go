@@ -135,6 +135,14 @@ func openURL(link string) error {
 	return app.Browser.OpenURL(link)
 }
 
+func openDirectory(dir string) error {
+	app := application.Get()
+	if app == nil {
+		return errors.New("应用尚未就绪")
+	}
+	return app.Browser.OpenFile(dir)
+}
+
 func quitApp() {
 	if app := application.Get(); app != nil {
 		app.Quit()

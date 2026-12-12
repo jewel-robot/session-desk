@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,6 +75,42 @@ func TestUpdateCheckUsesChecker(t *testing.T) {
 	json.NewDecoder(call(handler, "GET", "/api/update?force=1", "").Body).Decode(&result)
 	if result.Status != update.StatusAvailable || result.Latest != "9.0.0" {
 		t.Fatalf("manual check should report update, got %+v", result)
+	}
+}
+
+func TestOpenDirectory(t *testing.T) {
+	const endpoint = "/api/app/open-directory"
+	config := t.TempDir()
+	logs := filepath.Join(config, "logs")
+	if err := os.Mkdir(logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	options := Options{
+		ConfigDir: config, LogPath: filepath.Join(logs, "session-desk.log"),
+		OpenDirectory: func(dir string) error { opened = append(opened, dir); return nil },
+	}
+	handler := appHandler(t, options)
+	for _, body := range []string{`{"location":"config"}`, `{"location":"logs"}`} {
+		if response := call(handler, "POST", endpoint, body); response.Code != 200 {
+			t.Fatalf("open directory failed: %s", response.Body)
+		}
+	}
+	if len(opened) != 2 || opened[0] != config || opened[1] != logs {
+		t.Fatalf("unexpected directory targets: %v", opened)
+	}
+	for _, body := range []string{`{"location":"../"}`, `{"location":"config","path":"other"}`} {
+		if response := call(handler, "POST", endpoint, body); response.Code != 400 {
+			t.Fatalf("unexpected location accepted: %s", body)
+		}
+	}
+	options.LogPath = ""
+	if response := call(appHandler(t, options), "POST", endpoint, `{"location":"logs"}`); response.Code != 400 || len(opened) != 2 {
+		t.Fatal("an empty log path must not open the working directory")
+	}
+	options.OpenDirectory = nil
+	if response := call(appHandler(t, options), "POST", endpoint, `{"location":"config"}`); response.Code != 400 {
+		t.Fatal("browser preview must not open directories")
 	}
 }
 

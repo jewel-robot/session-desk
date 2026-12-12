@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"sessiondesk/internal/buildinfo"
@@ -26,6 +28,8 @@ type Options struct {
 	LogPath   string
 	// OpenURL opens a link in the system browser; nil in browser preview mode.
 	OpenURL func(string) error
+	// OpenDirectory opens a known application directory; nil in browser preview mode.
+	OpenDirectory func(string) error
 	// Installer installs a newer release in place; nil in browser preview mode.
 	Installer *update.Installer
 }
@@ -98,6 +102,46 @@ func registerApp(mux *http.ServeMux, options Options) {
 			return
 		}
 		respond(w, options.Installer.State())
+	})
+	mux.HandleFunc("POST /api/app/open-directory", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Location string `json:"location"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if options.OpenDirectory == nil {
+			fail(w, fmt.Errorf("请在桌面应用中打开目录"))
+			return
+		}
+		// Only accept location IDs, never a file or path supplied by the client.
+		var dir string
+		switch in.Location {
+		case "config":
+			dir = options.ConfigDir
+		case "logs":
+			if options.LogPath != "" {
+				dir = filepath.Dir(options.LogPath)
+			}
+		}
+		if dir == "" {
+			fail(w, fmt.Errorf("目录不可用"))
+			return
+		}
+		dir, err := filepath.Abs(dir)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			fail(w, fmt.Errorf("目录不存在或无法访问"))
+			return
+		}
+		if err := options.OpenDirectory(dir); err != nil {
+			fail(w, fmt.Errorf("打开目录失败：%w", err))
+			return
+		}
+		respond(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/open-url", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

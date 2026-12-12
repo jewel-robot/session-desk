@@ -6,6 +6,22 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.session-title').first()).toBeVisible()
 })
 
+test('bulk delete uses a tinted hover and retains its keyboard focus ring', async ({ page }) => {
+  await page.getByRole('button', { name: '批量选择', exact: true }).click()
+  const remove = page.locator('.selection-bar').getByRole('button', { name: '移入回收站' })
+  await expect(remove).toBeDisabled()
+  const all = page.getByLabel('选择当前结果', { exact: true })
+  await all.check()
+  const resting = await remove.evaluate(el => getComputedStyle(el).backgroundColor)
+  await remove.hover()
+  await expect(remove).not.toHaveCSS('background-color', resting)
+  await expect(remove).toHaveCSS('box-shadow', 'none')
+  await expect(remove).toHaveCSS('border-top-width', '0px')
+  await all.press('Tab')
+  await expect(remove).toBeFocused()
+  await expect(remove).not.toHaveCSS('box-shadow', 'none')
+})
+
 test('groups real parsed fixtures and filters providers and environments', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('会话')
   await expect(page.locator('.project-heading')).toHaveCount(4)

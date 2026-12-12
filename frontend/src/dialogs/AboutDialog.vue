@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ArrowUpRight, CircleAlert, CircleCheck, Download, FolderOpen, LoaderCircle, RefreshCw, ScrollText, Sparkles, X } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { api } from '../api'
+import { ArrowUpRight, CircleAlert, CircleCheck, Copy, Download, FolderOpen, LoaderCircle, RefreshCw, ScrollText, Settings2, Sparkles, X } from '@lucide/vue'
 import { dialogs, notify } from '../store'
 import { appInfo, canInstall, checkUpdates, checkingUpdate, installUpdate, installing, openLink, setAutoUpdateCheck, update, versionLabel } from '../app'
 import { useModal } from './useModal'
@@ -56,6 +57,22 @@ async function open(url: string | undefined) {
   }
 }
 
+const locations = computed(() => [
+  { id: 'config', label: '设置与缓存', icon: Settings2, path: appInfo.value?.config_dir || '' },
+  { id: 'logs', label: '运行日志', icon: ScrollText, path: appInfo.value?.log_path || '' },
+].filter(item => item.path))
+
+const directoryError = ref('')
+
+async function openDirectory(location: string) {
+  directoryError.value = ''
+  try {
+    await api('app/open-directory', { location })
+  } catch (cause) {
+    directoryError.value = cause instanceof Error ? cause.message : '打开目录失败'
+  }
+}
+
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text)
@@ -67,7 +84,7 @@ async function copy(text: string) {
 </script>
 
 <template>
-  <dialog ref="element" class="about-dialog" aria-labelledby="about-title" @close="onClose" @click="backdrop">
+  <dialog ref="element" class="about-dialog" aria-labelledby="about-title" @close="onClose(); directoryError = ''" @click="backdrop">
     <div class="dialog-header">
       <div class="about-identity">
         <img src="/icon.svg" alt="" width="52" height="52" draggable="false" />
@@ -115,12 +132,21 @@ async function copy(text: string) {
         </ul>
       </section>
 
-      <section v-if="appInfo?.config_dir || appInfo?.log_path" class="about-card" aria-labelledby="about-files-title">
+      <section v-if="locations.length" class="about-card" aria-labelledby="about-files-title">
         <div class="about-card-heading"><h3 id="about-files-title">文件位置</h3></div>
         <dl class="path-list">
-          <div v-if="appInfo?.config_dir"><dt><FolderOpen :size="14" />设置与缓存</dt><dd><code>{{ appInfo.config_dir }}</code><button class="text-button" @click="copy(appInfo.config_dir)">复制</button></dd></div>
-          <div v-if="appInfo?.log_path"><dt><ScrollText :size="14" />运行日志</dt><dd><code>{{ appInfo.log_path }}</code><button class="text-button" @click="copy(appInfo.log_path)">复制</button></dd></div>
+          <div v-for="item in locations" :key="item.id">
+            <dt>
+              <component :is="item.icon" :size="14" />{{ item.label }}
+              <span class="path-actions">
+                <button v-if="appInfo?.desktop" class="text-button" :aria-label="'打开目录：' + item.label" @click="openDirectory(item.id)"><FolderOpen :size="14" />打开目录</button>
+                <button class="text-button" :aria-label="'复制' + item.label + '路径'" @click="copy(item.path)"><Copy :size="13" />复制</button>
+              </span>
+            </dt>
+            <dd><code :title="item.path">{{ item.path }}</code></dd>
+          </div>
         </dl>
+        <p v-if="directoryError" class="path-error" role="alert">{{ directoryError }}</p>
       </section>
     </div>
 
@@ -161,7 +187,9 @@ async function copy(text: string) {
 .path-list { margin: var(--space-2) 0 0; }
 .path-list > div { padding: var(--space-1-5, 6px) 0; border-top: 1px solid var(--color-border-subtle); }
 .path-list > div:first-child { border-top: 0; }
-.path-list dt { display: flex; align-items: center; gap: var(--space-1-5, 6px); color: var(--color-text-tertiary); font-size: var(--text-xs); }
-.path-list dd { display: flex; align-items: center; gap: var(--space-2); margin: 4px 0 0; }
-.path-list code { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--color-text); overflow-wrap: anywhere; }
+.path-list dt { display: flex; align-items: center; gap: var(--space-1-5); color: var(--color-text-secondary); font-size: var(--text-xs); }
+.path-actions { display: flex; margin-left: auto; }
+.path-list dd { margin: var(--space-0-5) 0 0; }
+.path-list code { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--color-text); user-select: all; }
+.path-error { color: var(--color-danger); font-size: var(--text-xs); }
 </style>

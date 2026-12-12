@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-12
+
+### 新增
+
+- 再次点击已选中的“所有会话”或“回收站”可折叠或展开侧边栏。重启后保留上次手动选择，折叠时不清空搜索和筛选条件
+- 在“关于”的“文件位置”中，可直接打开设置与缓存目录、运行日志所在目录
+
+### 变更
+
+- 文件路径单独占一行，空间不足时省略显示，仍可复制完整路径
+- 批量选择时，“移入回收站”按钮悬停改用浅红色背景，保留键盘焦点提示
+- 侧边栏、工具栏和窗口按钮的提示框跟随浅色或深色主题，支持键盘聚焦显示和 Esc 关闭
+
 ## [0.1.4] - 2026-12-12
 
 ### 修复
@@ -79,7 +92,8 @@
 - 检查 GitHub Releases 新版本
 - 安装程序与便携版
 
-[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/jewel-robot/session-desk/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/jewel-robot/session-desk/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jewel-robot/session-desk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/jewel-robot/session-desk/compare/v0.1.1...v0.1.2

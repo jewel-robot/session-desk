@@ -115,7 +115,7 @@ onUnmounted(() => {
 .app-shell {
   display: grid;
   height: 100vh;
-  grid-template-columns: var(--sidebar-w) var(--list-w) minmax(0, 1fr);
+  grid-template-columns: auto var(--list-w) minmax(0, 1fr);
   grid-template-rows: var(--titlebar-h) minmax(0, 1fr);
   grid-template-areas: 'title title title' 'sidebar list detail';
   background: var(--color-canvas);
@@ -127,10 +127,10 @@ onUnmounted(() => {
   .app-shell { --list-w: 440px; }
 }
 @media (max-width: 1279px) {
-  .app-shell { --list-w: 360px; grid-template-columns: var(--rail-w) var(--list-w) minmax(0, 1fr); }
+  .app-shell { --list-w: 360px; }
 }
 @media (max-width: 1023px) {
-  .app-shell, .app-shell.trash-view { grid-template-columns: var(--rail-w) minmax(0, 1fr); grid-template-areas: 'title title' 'sidebar list'; }
+  .app-shell, .app-shell.trash-view { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'title title' 'sidebar list'; }
   .app-shell .detail-pane { grid-area: list; z-index: 5; }
   .app-shell:not(.has-detail) .detail-pane { display: none; }
 }

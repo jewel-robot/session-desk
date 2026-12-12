@@ -41,7 +41,7 @@ const order = () => shownTrash.value.map(item => item.key)
       </div>
       <div class="trash-actions">
         <button class="button small secondary" :disabled="entry.offline || mutationBusy" @click="confirmTrash('restore', [entry])"><RotateCcw :size="13" />恢复</button>
-        <button class="icon-button small danger-text" :aria-label="`彻底删除：${entry.title}`" :title="'彻底删除'" :disabled="entry.offline || entry.status !== 'trashed' || mutationBusy" @click="confirmTrash('purge', [entry])"><Trash2 :size="14" /></button>
+        <button class="icon-button small danger-text" :aria-label="`彻底删除：${entry.title}`" v-tooltip="'彻底删除'" :disabled="entry.offline || entry.status !== 'trashed' || mutationBusy" @click="confirmTrash('purge', [entry])"><Trash2 :size="14" /></button>
       </div>
     </article>
   </div>

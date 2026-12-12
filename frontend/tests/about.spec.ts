@@ -15,6 +15,7 @@ test('about dialog shows version, shortcuts and update preference', async ({ pag
   await expect(dialog.locator('.dialog-footer')).toHaveCount(0)
   await expect(dialog.getByRole('heading', { name: '键盘快捷键' })).toBeVisible()
   await expect(dialog.locator('.path-list')).toContainText('设置与缓存')
+  await expect(dialog.getByRole('button', { name: /打开目录/ })).toHaveCount(0)
 
   // Demo mode never checks automatically, so nothing reaches the network.
   await expect(dialog.getByRole('status')).toHaveText(/尚未检查更新/)
@@ -29,6 +30,48 @@ test('about dialog shows version, shortcuts and update preference', async ({ pag
   await expect(page.getByRole('switch', { name: '启动时自动检查更新' })).toBeChecked()
   await page.getByRole('button', { name: '关闭关于' }).click()
   await expect(dialog).toBeHidden()
+})
+
+test('desktop file locations keep paths on one line and open only the selected directory', async ({ page }) => {
+  const config = 'C:\\Users\\alice\\AppData\\Roaming\\SessionDesk'
+  const log = config + '\\logs\\session-desk.log'
+  await page.route('**/api/app', async route => {
+    const info = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...info, desktop: true, config_dir: config, log_path: log } })
+  })
+  const requests: unknown[] = []
+  await page.route('**/api/app/open-directory', async route => {
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.setViewportSize({ width: 701, height: 840 })
+  await page.reload()
+  await page.keyboard.press('F1')
+  const paths = page.locator('.path-list code')
+  await expect(paths).toHaveText([config, log])
+  await page.evaluate(() => document.fonts.ready)
+  await expect(paths.last()).toHaveAttribute('title', log)
+  expect(await paths.last().evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.getByRole('button', { name: '打开目录：设置与缓存' }).click()
+  await expect.poll(() => requests).toEqual([{ location: 'config' }])
+  await page.getByRole('button', { name: '打开目录：运行日志' }).click()
+  await expect.poll(() => requests).toEqual([{ location: 'config' }, { location: 'logs' }])
+
+  await page.setViewportSize({ width: 420, height: 650 })
+  await expect(paths.last()).toHaveCSS('white-space', 'nowrap')
+  await expect(paths.last()).toHaveCSS('text-overflow', 'ellipsis')
+  expect(await paths.last().evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async (text: string) => { document.body.dataset.copied = text },
+    } })
+  })
+  await page.getByRole('button', { name: '复制运行日志路径' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', log)
+
+  await page.route('**/api/app/open-directory', route => route.fulfill({ status: 400, json: { error: '目录不存在或无法访问' } }))
+  await page.getByRole('button', { name: '打开目录：运行日志' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('目录不存在或无法访问')
 })
 
 test('manual update check offers a download when the app cannot install', async ({ page }) => {

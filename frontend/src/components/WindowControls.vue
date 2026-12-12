@@ -51,9 +51,9 @@ defineExpose({ toggleMaximise: () => control('ToggleMaximise') })
 
 <template>
   <div class="window-controls" role="group" aria-label="窗口控制">
-    <span v-if="error" class="window-controls-error" role="alert" :title="error">窗口操作失败</span>
-    <button class="window-minimise" aria-label="最小化窗口" title="最小化" :disabled="!runtime" @click="control('Minimise')"><Minus :size="14" :stroke-width="1.25" /></button>
-    <button class="window-maximise" :aria-label="maximised ? '还原窗口' : '最大化窗口'" :title="maximised ? '还原' : '最大化'" :disabled="!runtime" @click="control('ToggleMaximise')"><Copy v-if="maximised" :size="12" :stroke-width="1.25" /><Square v-else :size="12" :stroke-width="1.25" /></button>
-    <button class="window-close" aria-label="关闭窗口" title="关闭" :disabled="!runtime" @click="control('Close')"><X :size="16" :stroke-width="1.25" /></button>
+    <span v-if="error" class="window-controls-error" role="alert" v-tooltip="error">窗口操作失败</span>
+    <button class="window-minimise" aria-label="最小化窗口" v-tooltip="'最小化'" :disabled="!runtime" @click="control('Minimise')"><Minus :size="14" :stroke-width="1.25" /></button>
+    <button class="window-maximise" :aria-label="maximised ? '还原窗口' : '最大化窗口'" v-tooltip="maximised ? '还原' : '最大化'" :disabled="!runtime" @click="control('ToggleMaximise')"><Copy v-if="maximised" :size="12" :stroke-width="1.25" /><Square v-else :size="12" :stroke-width="1.25" /></button>
+    <button class="window-close" aria-label="关闭窗口" v-tooltip="'关闭'" :disabled="!runtime" @click="control('Close')"><X :size="16" :stroke-width="1.25" /></button>
   </div>
 </template>
