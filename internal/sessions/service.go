@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -53,8 +52,7 @@ func New(options Options) (*Service, error) {
 	s := &Service{options: options, workerPaths: map[string]string{}, byKey: map[string]Session{}, cache: map[string]cachedSession{}, settings: Settings{Sources: []SourceOverride{}}}
 	s.view = Snapshot{Sources: []Source{}, Sessions: []Session{}, Warnings: []string{}, Demo: options.Demo, Platform: runtime.GOOS}
 	if runtime.GOOS == "windows" && !options.Demo {
-		_, terminalErr := exec.LookPath("wt.exe")
-		s.view.CanResume = terminalErr == nil
+		s.view.CanResume = powerShellPath() != ""
 	}
 	data, err := os.ReadFile(options.ConfigPath)
 	if err == nil {

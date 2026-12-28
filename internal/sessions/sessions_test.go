@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -233,18 +234,30 @@ func TestDuplicateRolloutCacheRetainsEachFile(t *testing.T) {
 }
 
 func TestTerminalPrefersPowerShellCoreAndFallsBackToWindowsPowerShell(t *testing.T) {
-	bin := t.TempDir()
+	bin := filepath.Join(t.TempDir(), "Program Files", "PowerShell", "7")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", bin)
-	if arguments := terminalArguments("Write-Output test"); arguments[5] != "powershell.exe" {
-		t.Fatalf("expected Windows PowerShell fallback: %q", arguments)
+	const command = "Write-Output test"
+	if plan := terminalPlan(command); plan.Executable != "" || plan.Command != command {
+		t.Fatalf("expected copyable command without PowerShell: %+v", plan)
+	}
+	fallback := filepath.Join(bin, "powershell.exe")
+	if err := os.WriteFile(fallback, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if plan := terminalPlan(command); plan.Executable != fallback {
+		t.Fatalf("expected Windows PowerShell fallback: %+v", plan)
 	}
 	pwsh := filepath.Join(bin, "pwsh.exe")
 	if err := os.WriteFile(pwsh, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	arguments := terminalArguments("Write-Output test")
-	if arguments[5] != pwsh || strings.Contains(strings.Join(arguments, " "), "-NoProfile") {
-		t.Fatalf("expected PowerShell Core with the user's profile: %q", arguments)
+	plan := terminalPlan(command)
+	want := []string{"-NoLogo", "-NoExit", "-EncodedCommand", base64.StdEncoding.EncodeToString(utf16LE(command))}
+	if plan.Executable != pwsh || !slices.Equal(plan.Arguments, want) {
+		t.Fatalf("expected direct PowerShell Core launch with the user's profile: %+v", plan)
 	}
 }
 

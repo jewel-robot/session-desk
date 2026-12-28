@@ -9,7 +9,7 @@
 - 自动发现 Windows 与 WSL 发行版中的会话，按环境、Agent 和项目分组
 - 支持 Codex 的普通 `.jsonl` 与压缩 `.jsonl.zst` 历史会话
 - 搜索标题与正文，查看对话、思考过程和工具调用
-- 在 Windows Terminal 中继续会话，导出 Markdown
+- 在系统默认终端中继续会话，导出 Markdown
 - 删除会话到回收站，可恢复或彻底删除
 - 浅色与深色主题，键盘快捷键
 
@@ -20,7 +20,7 @@
 - `session-desk-<版本>-setup.exe`：安装程序，无需管理员权限
 - `session-desk-windows-amd64-v<版本>.zip`：便携版，解压后运行 `session-desk.exe`
 
-系统要求：Windows 10/11 64 位，[WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。继续会话需要 Windows Terminal 和对应的 Agent CLI。
+系统要求：Windows 10/11 64 位，[WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。继续会话需要对应的 Agent CLI。应用会在新终端中启动 PowerShell 7，未安装时使用系统自带的 Windows PowerShell。
 
 ## 使用
 

@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-28
+
+### 修复
+
+- 修复 Windows Terminal 配置为以管理员身份运行时，继续 WSL 或 Windows 会话可能出现的“系统找不到指定的文件”（0x80070002）错误
+
+### 变更
+
+- 继续会话时直接启动 PowerShell，由系统默认终端打开，可能会新开窗口。无需单独安装 Windows Terminal 或修改其配置
+
 ## [0.1.5] - 2026-12-12
 
 ### 新增
@@ -92,7 +102,8 @@
 - 检查 GitHub Releases 新版本
 - 安装程序与便携版
 
-[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/jewel-robot/session-desk/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/jewel-robot/session-desk/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/jewel-robot/session-desk/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/jewel-robot/session-desk/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/jewel-robot/session-desk/compare/v0.1.2...v0.1.3

@@ -68,7 +68,6 @@ func resumePlan(session Session, source Source) (ResumePlan, error) {
 		return ResumePlan{}, errors.New("该工具尚未接入继续会话")
 	}
 	psQuote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-	plan := ResumePlan{Executable: "wt.exe"}
 	if source.Kind == "wsl" {
 		if source.Distro == "" || strings.ContainsAny(source.Distro, "\x00\r\n") || !strings.HasPrefix(session.Cwd, "/") {
 			return ResumePlan{}, errors.New("WSL 发行版或工作目录无效")
@@ -83,36 +82,41 @@ func resumePlan(session Session, source Source) (ResumePlan, error) {
 			run = "XDG_DATA_HOME=${SESSION_DESK_XDG_HOME} " + run
 		}
 		shellRun := "exec ${SHELL:-sh} -lic '" + run + "'"
-		plan.Command = "wsl.exe --distribution " + psQuote(source.Distro) + " --cd " + psQuote(session.Cwd) + " --exec " + prefix + "sh -lc " + psQuote(shellRun)
-		plan.Arguments = terminalArguments(plan.Command)
-		return plan, nil
+		command := "wsl.exe --distribution " + psQuote(source.Distro) + " --cd " + psQuote(session.Cwd) + " --exec " + prefix + "sh -lc " + psQuote(shellRun)
+		return terminalPlan(command), nil
 	}
 	if source.Kind == "windows" {
 		// npm's .ps1 shims are blocked by Restricted execution policies; use the .cmd or native executable.
 		name, arguments, _ := strings.Cut(run, " ")
 		run = "& (Get-Command " + name + " -CommandType Application -TotalCount 1 -ErrorAction Stop).Source " + arguments
-		plan.Command = "Set-Location -LiteralPath " + psQuote(session.Cwd) + " -ErrorAction Stop; " + run
+		command := "Set-Location -LiteralPath " + psQuote(session.Cwd) + " -ErrorAction Stop; " + run
 		if dataDir != "" {
-			plan.Command = "$env:" + homeVariable + " = " + psQuote(dataDir) + "; " + plan.Command
+			command = "$env:" + homeVariable + " = " + psQuote(dataDir) + "; " + command
 		}
 		if xdgHome != "" {
-			plan.Command = "$env:XDG_DATA_HOME = " + psQuote(xdgHome) + "; " + plan.Command
+			command = "$env:XDG_DATA_HOME = " + psQuote(xdgHome) + "; " + command
 		}
-		plan.Arguments = terminalArguments(plan.Command)
-		return plan, nil
+		return terminalPlan(command), nil
 	}
-	plan.Command = "cd '" + strings.ReplaceAll(session.Cwd, "'", "'\"'\"'") + "' && " + run
-	return plan, nil
+	return ResumePlan{Command: "cd '" + strings.ReplaceAll(session.Cwd, "'", "'\"'\"'") + "' && " + run}, nil
 }
 
-// Only the encoded script carries project paths through Windows Terminal's parser.
-func terminalArguments(command string) []string {
-	shell := "powershell.exe"
-	if pwsh, err := exec.LookPath("pwsh.exe"); err == nil {
-		shell = pwsh
+func powerShellPath() string {
+	for _, name := range []string{"pwsh.exe", "powershell.exe"} {
+		if shell, err := exec.LookPath(name); err == nil {
+			return shell
+		}
 	}
+	return ""
+}
+
+func terminalPlan(command string) ResumePlan {
 	encoded := base64.StdEncoding.EncodeToString(utf16LE(command))
-	return []string{"-w", "0", "new-tab", "--title", "Session Desk", shell, "-NoLogo", "-NoExit", "-EncodedCommand", encoded}
+	return ResumePlan{
+		Command:    command,
+		Executable: powerShellPath(),
+		Arguments:  []string{"-NoLogo", "-NoExit", "-EncodedCommand", encoded},
+	}
 }
 
 func utf16LE(text string) []byte {
@@ -150,11 +154,13 @@ func (s *Service) Resume(ctx context.Context, key string) error {
 			return errors.New("原项目目录已不存在，请先恢复目录")
 		}
 	}
-	if _, err := exec.LookPath("wt.exe"); err != nil {
-		return errors.New("未找到 Windows Terminal，请安装后重试，或复制续接命令")
+	if plan.Executable == "" {
+		return errors.New("未找到 PowerShell，请安装后重试，或复制续接命令")
 	}
-	_, err = runOutput(ctx, plan.Executable, plan.Arguments...)
-	return err
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return startTerminal(plan)
 }
 
 func (s *Service) CopyCommand(ctx context.Context, key string) error {

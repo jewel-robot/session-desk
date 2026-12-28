@@ -369,7 +369,7 @@ export async function continueSession(session: Session) {
   launching.value = session.key
   try {
     await api('resume', { key: session.key })
-    notify('已在 Windows Terminal 中打开会话')
+    notify('已在终端中打开会话')
   } catch (cause) {
     notify(cause instanceof Error ? cause.message : '打开终端失败', true)
   } finally {

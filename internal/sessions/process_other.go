@@ -2,6 +2,11 @@
 
 package sessions
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
 func configureCommand(cmd *exec.Cmd) {}
+
+func startTerminal(ResumePlan) error { return errors.ErrUnsupported }
